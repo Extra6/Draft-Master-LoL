@@ -6,7 +6,7 @@
  * Todo viene del motor y de la evidencia de ladder; donde falta muestra se muestra "–".
  */
 import { memo, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { useTranslation } from '../i18n';
+import { useTranslation, type TranslationKey } from '../i18n';
 import type { Champion, Role } from '../types';
 import type { CompanionState } from './lcuMapper';
 import type { PersonalizedRecommendation, PlayerProfile } from './playerProfile';
@@ -19,28 +19,28 @@ import OverlayBuild from './OverlayBuild';
 import type { EvidenceScoreBreakdown, RecommendMode } from './recommendMode';
 import { SafeImg } from './SafeImg';
 import { roleLabel } from './overlayHelpers';
+import { Card, Chip, PickTile, Portrait } from './ui';
 
 const sg = (n: number | null, d = 1) => (n === null ? '–' : `${n > 0 ? '+' : ''}${n.toFixed(d)}`);
 const col = (n: number | null) => (n === null ? 'text-lo-silver/60' : n >= 1 ? 'text-emerald-300' : n <= -1 ? 'text-red-300' : 'text-amber-300');
 
 function Icon({ c, size = 36, ring = '', dim = false }: { c?: Champion; size?: number; ring?: string; dim?: boolean }) {
-  if (!c) return <div style={{ width: size, height: size }} className={`rounded bg-white/10 border border-white/10 ${ring}`} />;
-  return <SafeImg src={c.image} alt={c.name} width={size} height={size} className={`rounded border border-white/20 ${dim ? 'opacity-60' : ''} ${ring}`} />;
+  return <Portrait champ={c} size={size} ring={ring} dim={dim} />;
 }
-function Panel({ title, children, testid }: { title: string; children: ReactNode; testid?: string }) {
-  return <section data-testid={testid} className="rounded-lg border border-white/10 bg-white/5 p-2"><h2 className="text-[10px] uppercase tracking-wide text-lo-gold mb-1.5 font-semibold">{title}</h2>{children}</section>;
+function Panel({ title, children, testid, aside }: { title: string; children: ReactNode; testid?: string; aside?: ReactNode }) {
+  return <Card title={title} aside={aside} testid={testid}>{children}</Card>;
 }
 function Stat({ label, value, tone = '' }: { label: string; value: string; tone?: string }) {
-  return <div className="flex items-baseline justify-between gap-2 text-[11px]"><span className="text-lo-silver">{label}</span><b className={`tabular-nums ${tone}`}>{value}</b></div>;
+  return <div className="flex items-baseline justify-between gap-3 border-b border-white/[0.06] py-1.5 text-[12px] last:border-0"><span className="text-lo-silver">{label}</span><b className={`tabular-nums text-[13px] ${tone}`}>{value}</b></div>;
 }
 function VersusBar({ left, right, max = 4, fmt }: { left: number | null; right: number | null; max?: number; fmt?: (v: number | null) => string }) {
   const f = fmt ?? ((v: number | null) => (v === null ? '–' : v.toFixed(1)));
   const pct = (v: number | null) => (v === null ? 0 : Math.max(0, Math.min(100, (v / max) * 100)));
   return (
-    <div className="flex items-center gap-2 text-[11px]">
-      <span className="w-8 text-right tabular-nums text-sky-300">{f(left)}</span>
-      <div className="flex-1 flex h-2 rounded overflow-hidden bg-black/40"><div className="flex justify-end" style={{ width: '50%' }}><div className="bg-sky-400/80" style={{ width: `${pct(left)}%` }} /></div><div className="flex" style={{ width: '50%' }}><div className="bg-red-400/80" style={{ width: `${pct(right)}%` }} /></div></div>
-      <span className="w-8 tabular-nums text-red-300">{f(right)}</span>
+    <div className="flex items-center gap-3 text-[12px]">
+      <span className="w-9 text-right font-semibold tabular-nums text-sky-300">{f(left)}</span>
+      <div className="flex h-2.5 flex-1 overflow-hidden rounded-full bg-black/40"><div className="flex justify-end" style={{ width: '50%' }}><div className="bg-sky-400/80" style={{ width: `${pct(left)}%` }} /></div><div className="flex" style={{ width: '50%' }}><div className="bg-red-400/80" style={{ width: `${pct(right)}%` }} /></div></div>
+      <span className="w-9 font-semibold tabular-nums text-rose-300">{f(right)}</span>
     </div>
   );
 }
@@ -103,28 +103,87 @@ const OverlayDashboard = memo(function OverlayDashboard({ state, champ, recs, ba
     }
     return m;
   }, [state.inferredEnemyRoles]);
+  const focusLane = focusRec ? (typeof focusRec.laneScore === 'number' ? focusRec.laneScore : typeof focusRec.deltaLane === 'number' ? Math.round(50 + focusRec.deltaLane) : null) : null;
   const dash = '–';
   const ph = (v: number | null) => (v === null ? dash : v.toFixed(1));
   const adv = (a: number | null, b: number | null) => (a === null || b === null ? null : a - b);
 
   return (
-    <div data-testid="overlay-dashboard" className="grid gap-2" style={{ gridTemplateColumns: 'minmax(250px,1fr) minmax(300px,1.3fr) minmax(250px,1fr)' }}>
-      {/* Izquierda */}
-      <div className="space-y-2 min-w-0">
+    <div data-testid="overlay-dashboard" className="grid items-start gap-4" style={{ gridTemplateColumns: 'minmax(0,1.75fr) minmax(300px,1fr)' }}>
+      {/* Izquierda: qué elegir y contra quién */}
+      <div className="min-w-0 space-y-4">
+        {showBuild && focusId && role && (
+          <Card title={t('ovl.tab.build')} testid="dash-build"><OverlayBuild championId={focusId} championName={champ(focusId)?.name ?? focusId} role={role} allies={allyIds} enemies={state.enemyPickedIds} autoImport={autoImport} /></Card>
+        )}
+        <Panel title={t('ovl.dash.recs')} testid="dash-recs" aside={role ? roleLabel(role, t, 'upper') : undefined}>
+          <ul className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))' }}>
+            {recs.slice(0, 10).map((r, i) => {
+              const total = Math.round(r.overallScore ?? r.baseScore);
+              const lane = typeof r.laneScore === 'number' ? r.laneScore : typeof r.deltaLane === 'number' ? Math.round(50 + r.deltaLane) : null;
+              const comp = typeof r.compScore === 'number' ? r.compScore : typeof r.deltaComp === 'number' ? Math.round(50 + r.deltaComp) : null;
+              const pcr = profile.champions[r.championId];
+              return (
+                <PickTile
+                  key={r.championId}
+                  rank={i + 1}
+                  champ={champ(r.championId)}
+                  fallbackName={r.championId}
+                  total={total}
+                  lane={lane}
+                  comp={comp}
+                  best={i === 0}
+                  selected={r.championId === focusId}
+                  top={Math.max(1, ...recs.slice(0, 10).map((x) => Math.round(x.overallScore ?? x.baseScore)))}
+                  title={`${champ(r.championId)?.name ?? r.championId}\n${r.reasoning}`}
+                  chips={<>{personal && pcr && pcr.level > 0 && <Chip tone="brand">M{pcr.level}</Chip>}{personal && r.personal.comfort !== 'NONE' && <Chip tone="info">{t(`overlay.comfort.${r.personal.comfort}` as TranslationKey)}</Chip>}</>}
+                  testids={{ tile: 'dash-rec-item', toggle: 'dash-rec' }}
+                  onClick={() => setPicked(r.championId)}
+                />
+              );
+            })}
+          </ul>
+          {recs.length === 0 && <p className="text-[12px] text-lo-silver">{t('overlay.rec.loading')}</p>}
+        </Panel>
+        <div className="grid items-start gap-4" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))' }}>
+          <Panel title={t('ovl.dash.laneVs')} testid="dash-lane">
+          {enemies.length === 0 ? <p className="text-[11px] text-lo-silver">{t('ovl.dash.noEnemies')}</p> : (
+            <ul className="space-y-1">{insight?.counter.map((c) => {
+              const est = inferredByEnemy.get(c.id);
+              const sub = est ? t('ovl.dash.roleEst', { role: roleLabel(est.role, t, 'upper'), pct: est.pct }) : undefined;
+              return <PairRow key={c.id} c={champ(c.id)} me={champ(focusId)} v={c} sub={sub} active={enemyFocus === c.id} onClick={() => setEnemyFocus(enemyFocus === c.id ? null : c.id)} />;
+            })}</ul>
+          )}
+          <p className="text-[9px] text-lo-silver/60 mt-1">{t('ovl.dash.noRoleNote')}</p>
+        </Panel>
+          <Panel title={t('ovl.dash.teamStats')} testid="dash-team">
+          <div className="flex justify-between text-[9px] uppercase text-lo-silver/70 mb-1"><span className="text-sky-300">{t('ovl.dash.myTeam')}</span><span className="text-red-300">{t('ovl.dash.enemyTeam')}</span></div>
+          <div className="space-y-1.5">
+            {([['early', t('ovl.dash.early')], ['mid', t('ovl.dash.mid')], ['late', t('ovl.dash.late')]] as const).map(([k, label]) => (
+              <div key={k}><div className="text-[10px] text-lo-silver mb-0.5">{label}</div><VersusBar left={mine[k]} right={theirs[k]} /></div>
+            ))}
+            <div><div className="text-[10px] text-lo-silver mb-0.5">{t('ovl.dash.ad')}</div><VersusBar left={mine.physical} right={theirs.physical} max={1} fmt={(v) => (v === null ? dash : `${Math.round(v * 100)}%`)} /></div>
+            <div><div className="text-[10px] text-lo-silver mb-0.5">{t('ovl.dash.frontline')}</div><VersusBar left={mine.frontline} right={theirs.frontline} max={3} fmt={(v) => (v === null ? dash : String(v))} /></div>
+          </div>
+        </Panel>
+        </div>
+      </div>
+
+      {/* Derecha: el campeón en foco y su contexto */}
+      <div className="min-w-0 space-y-4">
         <Panel title={t('ovl.dash.focus')} testid="dash-focus">
-          <div className="flex items-center gap-2 mb-1.5">
-            <Icon c={champ(focusId)} size={44} ring="ring-2 ring-lo-gold" />
+          <div className="mb-3 flex items-center gap-3">
+            <Icon c={champ(focusId)} size={64} ring="ring-2 ring-lo-gold" />
             <div className="min-w-0">
-              <div className="font-bold text-sm truncate flex items-center gap-1.5">
+              <div className="flex items-center gap-1.5 truncate text-[17px] font-bold">
                 <span className="truncate">{champ(focusId)?.name ?? dash}</span>
               </div>
               <div className="text-[10px] text-lo-silver">{role ? roleLabel(role, t, 'upper') : dash}{!picked && !myPickId && me?.intentChampionId ? ` · ${t('ovl.dash.hover')}` : ''}</div>
             </div>
             {picked && <button type="button" onClick={() => setPicked(null)} className="ml-auto text-[10px] underline text-lo-silver hover:text-lo-gold">{t('ovl.dash.auto')}</button>}
           </div>
-          <div className="grid grid-cols-2 gap-1.5 mb-1.5">
-            <div className="rounded bg-lo-gold/15 border border-lo-gold/40 p-1.5 text-center"><div className="text-[9px] uppercase text-lo-silver">{recommendMode && recommendMode !== 'engine' ? t('ovl.set.mode.engine') : t('ovl.col.total')}</div><div data-testid="dash-total" className="text-lg font-bold text-lo-goldtext tabular-nums">{focusRec ? Math.round(focusRec.overallScore ?? focusRec.baseScore) : dash}</div></div>
-            <div className="rounded bg-white/5 border border-white/10 p-1.5 text-center"><div className="text-[9px] uppercase text-lo-silver">{t('ovl.col.lane')} / {t('ovl.col.comp')}</div><div className="text-lg font-bold tabular-nums"><span className={col(focusRec?.deltaLane ?? null)}>{focusRec && typeof focusRec.deltaLane === 'number' ? sg(focusRec.deltaLane, 0) : dash}</span><span className="text-lo-silver/50"> / </span><span className={col(focusRec?.deltaComp ?? null)}>{focusRec && typeof focusRec.deltaComp === 'number' ? sg(focusRec.deltaComp, 0) : dash}</span></div></div>
+          <div className="mb-3 grid grid-cols-2 gap-2.5">
+            <div className="rounded-xl bg-lo-gold/15 border border-lo-gold/40 p-3 text-center"><div className="text-[10px] font-semibold uppercase tracking-wider text-lo-silver">{t('ovl.col.total')}</div><div data-testid="dash-total" className="text-[30px] leading-tight font-bold text-lo-goldtext tabular-nums">{focusRec ? Math.round(focusRec.overallScore ?? focusRec.baseScore) : dash}</div></div>
+            <div className="rounded-xl bg-white/[0.04] border border-white/10 p-3 text-center"><div className="text-[10px] font-semibold uppercase tracking-wider text-lo-silver">{t('ovl.col.lane')}</div><div className="text-[30px] leading-tight font-bold tabular-nums"><span className={focusLane == null ? 'text-lo-silver/60' : focusLane >= 56 ? 'text-emerald-300' : focusLane <= 44 ? 'text-rose-300' : 'text-lo-beige'}>{focusLane ?? dash}</span></div></div>
           </div>
           {focusRec?.evidence && (
             <Stat
@@ -141,7 +200,7 @@ const OverlayDashboard = memo(function OverlayDashboard({ state, champ, recs, ba
             <div data-testid="dash-blind-worst" className="flex items-baseline justify-between gap-2 text-[10px]">
               <span className="text-lo-silver/80">{t('ovl.dash.blindWorst')}</span>
               <span className={`tabular-nums ${blindSafety.worstCounter.winRate < 0.48 ? 'text-red-300' : 'text-amber-300'}`}>
-                {champ(blindSafety.worstCounter.enemyId)?.name ?? blindSafety.worstCounter.enemyId} {(blindSafety.worstCounter.winRate * 100).toFixed(1)}% (n={blindSafety.worstCounter.games})
+                {champ(blindSafety.worstCounter.enemyId)?.name ?? blindSafety.worstCounter.enemyId} {(blindSafety.worstCounter.winRate * 100).toFixed(1)}% (n={Math.round(blindSafety.worstCounter.games)})
               </span>
             </div>
           )}
@@ -159,48 +218,6 @@ const OverlayDashboard = memo(function OverlayDashboard({ state, champ, recs, ba
           <Stat label={t('ovl.dash.ad')} value={mine.physical === null ? dash : `${Math.round(mine.physical * 100)}%`} tone={mine.physical !== null && (mine.physical > 0.8 || mine.physical < 0.2) ? 'text-red-300' : ''} />
           <Stat label={t('ovl.dash.early')} value={sg(adv(mine.early, theirs.early))} tone={col(adv(mine.early, theirs.early))} />
         </Panel>
-        <Panel title={t('ovl.dash.recs')} testid="dash-recs">
-          <div className="grid grid-cols-5 gap-1">
-            {recs.slice(0, 15).map((r) => (
-              <button key={r.championId} type="button" data-testid="dash-rec" aria-pressed={r.championId === focusId} onClick={() => setPicked(r.championId)} title={`${champ(r.championId)?.name ?? r.championId}\n${r.reasoning}`} className={`flex flex-col items-center rounded p-0.5 ${r.championId === focusId ? 'bg-lo-gold/20 ring-1 ring-lo-gold' : 'hover:bg-white/10'}`}>
-                <Icon c={champ(r.championId)} size={38} />
-                <span className="text-[10px] leading-tight tabular-nums"><b className="text-lo-goldtext">{Math.round(r.overallScore ?? r.baseScore)}</b> <span className={col(r.deltaLane ?? null)}>({typeof r.deltaLane === 'number' ? sg(r.deltaLane, 0) : dash})</span></span>
-              </button>
-            ))}
-          </div>
-          {recs.length === 0 && <p className="text-[11px] text-lo-silver">{t('overlay.rec.loading')}</p>}
-        </Panel>
-      </div>
-
-      {/* Centro */}
-      <div className="space-y-2 min-w-0">
-        <Panel title={t('ovl.dash.laneVs')} testid="dash-lane">
-          {enemies.length === 0 ? <p className="text-[11px] text-lo-silver">{t('ovl.dash.noEnemies')}</p> : (
-            <ul className="space-y-1">{insight?.counter.map((c) => {
-              const est = inferredByEnemy.get(c.id);
-              const sub = est ? t('ovl.dash.roleEst', { role: roleLabel(est.role, t, 'upper'), pct: est.pct }) : undefined;
-              return <PairRow key={c.id} c={champ(c.id)} me={champ(focusId)} v={c} sub={sub} active={enemyFocus === c.id} onClick={() => setEnemyFocus(enemyFocus === c.id ? null : c.id)} />;
-            })}</ul>
-          )}
-          <p className="text-[9px] text-lo-silver/60 mt-1">{t('ovl.dash.noRoleNote')}</p>
-        </Panel>
-        <Panel title={t('ovl.dash.teamStats')} testid="dash-team">
-          <div className="flex justify-between text-[9px] uppercase text-lo-silver/70 mb-1"><span className="text-sky-300">{t('ovl.dash.myTeam')}</span><span className="text-red-300">{t('ovl.dash.enemyTeam')}</span></div>
-          <div className="space-y-1.5">
-            {([['early', t('ovl.dash.early')], ['mid', t('ovl.dash.mid')], ['late', t('ovl.dash.late')]] as const).map(([k, label]) => (
-              <div key={k}><div className="text-[10px] text-lo-silver mb-0.5">{label}</div><VersusBar left={mine[k]} right={theirs[k]} /></div>
-            ))}
-            <div><div className="text-[10px] text-lo-silver mb-0.5">{t('ovl.dash.ad')}</div><VersusBar left={mine.physical} right={theirs.physical} max={1} fmt={(v) => (v === null ? dash : `${Math.round(v * 100)}%`)} /></div>
-            <div><div className="text-[10px] text-lo-silver mb-0.5">{t('ovl.dash.frontline')}</div><VersusBar left={mine.frontline} right={theirs.frontline} max={3} fmt={(v) => (v === null ? dash : String(v))} /></div>
-          </div>
-        </Panel>
-        {showBuild && focusId && role && (
-          <Panel title={t('ovl.tab.build')} testid="dash-build"><OverlayBuild championId={focusId} championName={champ(focusId)?.name ?? focusId} role={role} allies={allyIds} enemies={state.enemyPickedIds} autoImport={autoImport} /></Panel>
-        )}
-      </div>
-
-      {/* Derecha */}
-      <div className="space-y-2 min-w-0">
         <Panel title={t('ovl.dash.synergy')} testid="dash-synergy">
           <ul className="space-y-1">{insight?.synergy.length ? insight.synergy.map((s) => <PairRow key={s.id} c={champ(s.id)} me={champ(focusId)} v={s} sub={s.role ? roleLabel(s.role, t, 'upper') : undefined} />) : <li className="text-[11px] text-lo-silver">{dash}</li>}</ul>
         </Panel>
@@ -233,11 +250,11 @@ function PairRow({ c, me, v, sub, enemy = false, active = false, onClick }: { ke
   const body = (
     <>
       <span className="flex items-center"><Icon c={me} size={24} /><span className="-ml-2"><Icon c={c} size={28} ring={enemy ? 'ring-1 ring-red-400/70' : 'ring-1 ring-sky-400/70'} /></span></span>
-      <span className="min-w-0 flex-1 text-left"><span className="block text-[11px] truncate">{c?.name ?? v.id}</span>{(sub || v.games > 0) && <span className="block text-[9px] text-lo-silver/60">{sub ? `${sub} · ` : ''}{v.games > 0 ? `${Math.round(v.games)}p` : ''}</span>}</span>
-      <b data-testid="dash-pair-value" className={`tabular-nums text-xs ${col(v.value)}`}>{sg(v.value)}</b>
+      <span className="min-w-0 flex-1 text-left"><span className="block text-[13px] font-medium truncate">{c?.name ?? v.id}</span>{(sub || v.games > 0) && <span className="block text-[10px] text-lo-silver/60">{sub ? `${sub} · ` : ''}{v.games > 0 ? `${Math.round(v.games)}p` : ''}</span>}</span>
+      <b data-testid="dash-pair-value" className={`tabular-nums text-[14px] ${col(v.value)}`}>{sg(v.value)}</b>
     </>
   );
   return onClick
-    ? <li><button type="button" onClick={onClick} aria-pressed={active} className={`w-full flex items-center gap-2 rounded px-1 py-0.5 ${active ? 'bg-lo-gold/15 ring-1 ring-lo-gold/60' : 'hover:bg-white/10'}`}>{body}</button></li>
-    : <li className="flex items-center gap-2 px-1 py-0.5">{body}</li>;
+    ? <li><button type="button" onClick={onClick} aria-pressed={active} className={`w-full flex items-center gap-3 rounded-lg px-2 py-1.5 ${active ? 'bg-lo-gold/15 ring-1 ring-lo-gold/60' : 'hover:bg-white/10'}`}>{body}</button></li>
+    : <li className="flex items-center gap-3 px-2 py-1.5">{body}</li>;
 }

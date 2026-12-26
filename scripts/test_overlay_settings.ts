@@ -41,7 +41,7 @@ assert.equal(legacy.showBanned, D.showBanned);
 assert.equal(legacy.hideUnknown, false);
 assert.equal(legacy.opacity, D.opacity);
 assert.equal(legacy.scale, D.scale);
-assert.equal(legacy.compact, false);
+assert.ok(!('compact' in legacy), 'el modo compacto ya no existe');
 assert.equal(legacy.autoImport, D.autoImport);
 assert.equal(legacy.streakAlert, D.streakAlert);
 assert.equal(legacy.showWinProbRange, false);

@@ -199,14 +199,14 @@ export function resolveVisibleRecReason(
   const wrStr = ladder ? (ladder.winRate * 100).toFixed(1) : '0.0';
   const wrText = (): VisibleReasonResult => {
     if (!ladder) return { kind: 'no_sample', text: t('ovl.mode.reason.noSample') };
-    if (isLowSample) return { kind: 'wr_low_sample', text: t('ovl.mode.reason.wrLowSample', { wr: wrStr, n: ladder.games }) };
-    return { kind: 'wr_boost', text: t('ovl.mode.reason.wrBoost', { wr: wrStr, n: ladder.games }) };
+    if (isLowSample) return { kind: 'wr_low_sample', text: t('ovl.mode.reason.wrLowSample', { wr: wrStr, n: Math.round(ladder.games) }) };
+    return { kind: 'wr_boost', text: t('ovl.mode.reason.wrBoost', { wr: wrStr, n: Math.round(ladder.games) }) };
   };
 
   // (a) Desplazamiento grande por winrate (>= 3 puestos)
   if (rankDelta >= 3) return wrText();
   if (rankDelta <= -3 && ladder && !isLowSample) {
-    return { kind: 'engine_down', text: t('ovl.mode.reason.engineDown', { wr: wrStr, n: ladder.games }) };
+    return { kind: 'engine_down', text: t('ovl.mode.reason.engineDown', { wr: wrStr, n: Math.round(ladder.games) }) };
   }
   if (rankDelta <= -3 && isLowSample) return wrText();
 

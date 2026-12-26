@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from '../i18n';
 import type { Role } from '../types';
 import { itemIconUrl, loadItemCatalog, loadRuneCatalog, runeIconUrl, type ItemCatalog, type RuneCatalog } from '../builds/itemCatalog';
@@ -9,6 +9,7 @@ import { ladderItemAdjustments, ladderVs, loadLadderRelations } from '../utils/l
 import { recommendBuilds, recommendRunes, situationNeeds, teamProfile, type ItemWhy, type WhyCode } from '../builds/draftBuildReasoner';
 import type { TranslationKey } from '../i18n';
 import { SafeImg } from './SafeImg';
+import { Chip } from './ui';
 
 import type { ResolvedBuildSource } from '../builds/ladderBuilds';
 
@@ -137,118 +138,145 @@ export default function OverlayBuild({
         : source.state === 'FALLBACK' ? t('ovl.state.FALLBACK', { primary: source.sourceRole, n: source.games })
           : t('ovl.state.SIN_BUILD_FIABLE');
 
+  const provTone = (k: ProvenanceDescriptor['kind']) => (k === 'ladder' ? 'text-emerald-300/90' : k === 'noData' ? 'text-rose-300/90' : 'text-amber-300/90');
+  const Sub = ({ children, aside }: { children: ReactNode; aside?: ReactNode }) => (
+    <div className="flex items-baseline justify-between gap-2">
+      <h3 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-lo-silver">{children}</h3>
+      {aside}
+    </div>
+  );
+  const btn = 'mt-2 px-3 py-1 rounded-lg border border-lo-gold/50 text-lo-goldtext text-[11px] font-semibold hover:bg-lo-gold/15 transition-colors';
+
   return (
-    <div data-testid="overlay-build" className="space-y-1">
+    <div data-testid="overlay-build" className="space-y-4">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[11px] font-bold text-lo-gold">{championName}</span>
-        <span data-testid={`overlay-build-state-${source.state}`} className={`text-[9px] font-mono uppercase rounded border px-1.5 py-0.5 ${stateClass}`}>
+        <span className="text-[15px] font-bold text-lo-beige">{championName}</span>
+        <span data-testid={`overlay-build-state-${source.state}`} className={`text-[10px] font-mono uppercase rounded-md border px-2 py-0.5 ${stateClass}`}>
           {stateLabel}
         </span>
       </div>
-      {source.isFallbackToPrimary && (
-        <div data-testid="overlay-build-fallback" className="text-[10px] leading-tight rounded border border-amber-400/40 bg-amber-500/10 text-amber-200 px-1.5 py-px">
-          {t('ovl.build.fallback', { role, primary: source.sourceRole, n: source.games })}
-        </div>
-      )}
-      {source.state === 'MUESTRA_BAJA' && (
-        <div data-testid="overlay-build-lowsample" className="text-[10px] leading-tight rounded border border-amber-400/40 bg-amber-500/10 text-amber-200 px-1.5 py-px">
-          {t('ovl.build.lowSample', { n: source.games })}
-        </div>
-      )}
-      {source.patchStatus.hasRecentChange && (
-        <div data-testid="overlay-build-patchchange" className="text-[10px] leading-tight rounded border border-sky-400/40 bg-sky-500/10 text-sky-200 px-1.5 py-px">
-          {source.patchStatus.hasBigChange
-            ? t('ovl.build.patchBig', { patches: source.patchStatus.bigPatches.join(', ') })
-            : t('ovl.build.patchChange', { patches: source.patchStatus.changedPatches.join(', ') })}
-          {source.patchStatus.hasOlderPatchData ? ` · ${t('ovl.build.patchOlderData')}` : ''}
+      {(source.isFallbackToPrimary || source.state === 'MUESTRA_BAJA' || source.patchStatus.hasRecentChange) && (
+        <div className="flex flex-wrap gap-1.5">
+          {source.isFallbackToPrimary && (
+            <span data-testid="overlay-build-fallback" className="text-[11px] leading-snug rounded-lg border border-amber-400/30 bg-amber-500/10 text-amber-200 px-2 py-1">
+              {t('ovl.build.fallback', { role, primary: source.sourceRole, n: Math.round(source.games) })}
+            </span>
+          )}
+          {source.state === 'MUESTRA_BAJA' && (
+            <span data-testid="overlay-build-lowsample" className="text-[11px] leading-snug rounded-lg border border-amber-400/30 bg-amber-500/10 text-amber-200 px-2 py-1">
+              {t('ovl.build.lowSample', { n: Math.round(source.games) })}
+            </span>
+          )}
+          {source.patchStatus.hasRecentChange && (
+            <span data-testid="overlay-build-patchchange" className="text-[11px] leading-snug rounded-lg border border-sky-400/30 bg-sky-500/10 text-sky-200 px-2 py-1">
+              {source.patchStatus.hasBigChange
+                ? t('ovl.build.patchBig', { patches: source.patchStatus.bigPatches.join(', ') })
+                : t('ovl.build.patchChange', { patches: source.patchStatus.changedPatches.join(', ') })}
+              {source.patchStatus.hasOlderPatchData ? ` · ${t('ovl.build.patchOlderData')}` : ''}
+            </span>
+          )}
         </div>
       )}
       {!b || !res ? (
-        <div className="text-lo-silver text-[10px]" data-testid="overlay-build-nodata">
+        <div className="text-lo-silver text-[12px]" data-testid="overlay-build-nodata">
           {source.state === 'SIN_BUILD_FIABLE'
             ? t((source.incompatibleReason === 'primary_lethality_for_support' ? 'ovl.build.unreliable.primary_lethality_for_support' : 'ovl.build.unreliable.no_ladder_data') as TranslationKey)
             : t('ovl.noData')}
         </div>
       ) : (
         <>
-          <section data-testid="overlay-runes" className="space-y-1.5">
+          <section data-testid="overlay-items" className="space-y-2.5">
             {(() => {
-              const rp = getRuneProvenance(source, res.runes[0]);
+              const bp = getBuildProvenance(source);
+              return <Sub aside={<span data-testid="overlay-items-provenance" className={`text-[10px] font-mono ${provTone(bp.kind)}`}>{t(bp.key, { ...bp.params, n: Math.round(Number(bp.params.n)) })}</span>}>{t('ovl.items')}</Sub>;
+            })()}
+            {res.builds.length === 0 && <div className="text-lo-silver text-[12px]">{items ? t('ovl.noData') : t('overlay.rec.loading')}</div>}
+            {(() => { const els = res.builds.map((o, bi) => {
+              const seq = [...(o.boots ? [o.boots] : []), ...o.items];
+              const notes = o.items.filter((i) => i.why.some((w) => w.code !== 'popular')).slice(0, 3);
               return (
-                <div className="flex items-baseline justify-between gap-2">
-                  <h3 className="text-[10px] uppercase text-lo-silver/80">{t('ovl.runes')}</h3>
-                  <span data-testid="overlay-runes-provenance" className={`text-[9px] font-mono ${rp.kind === 'ladder' ? 'text-emerald-300/90' : rp.kind === 'noData' ? 'text-rose-300/90' : 'text-amber-300/90'}`}>{t(rp.key, rp.params)}</span>
+                <div key={o.key} data-testid="overlay-item-option" className={`rounded-xl border p-3 space-y-3 ${bi === 0 ? 'border-lo-gold/40 bg-lo-gold/[0.06]' : 'border-white/10 bg-white/[0.03]'}`}>
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className="text-[13px] font-bold text-lo-goldtext">{t(`ovl.build.${o.key}` as TranslationKey)}</span>
+                    {o.summary.slice(0, 3).map((n) => <span key={n}><Chip tone="info">{t(`ovl.need.${n}` as TranslationKey)}</Chip></span>)}
+                  </div>
+                  <ol className="flex flex-wrap items-start gap-x-1.5 gap-y-3">
+                    {seq.map((i, k) => (
+                      <li key={`${i.id}-${k}`} className="flex items-start gap-1.5">
+                        <div className="w-[64px] text-center">
+                          <div className="relative mx-auto w-[48px] h-[48px]">
+                            {items ? <SafeImg src={itemIconUrl(items.version, String(i.id))} alt={i.name} title={`${k + 1}. ${i.name}`} width={48} height={48} className="rounded-lg border border-lo-gold/40" /> : <span className="block w-[48px] h-[48px] rounded-lg bg-white/5" />}
+                            <span className="absolute -top-1.5 -left-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-lo-gold text-[#14131f] text-[10px] font-bold leading-[18px] text-center">{k + 1}</span>
+                          </div>
+                          <div className="mt-1 text-[10px] leading-tight text-lo-silver line-clamp-2">{i.name}</div>
+                        </div>
+                        {k < seq.length - 1 && <span aria-hidden className="mt-3 text-lo-silver/40 text-[14px]">›</span>}
+                      </li>
+                    ))}
+                  </ol>
+                  {notes.length > 0 && (
+                    <ul className="space-y-0.5 text-[11px] text-lo-silver/90 leading-snug">
+                      {notes.map((i) => <li key={i.id}><span className="text-lo-beige font-medium">{i.name}</span> · {i.why.filter((w) => w.code !== 'popular').map(iWhy).filter(Boolean).join(', ')}</li>)}
+                    </ul>
+                  )}
+                  {bridge?.importBuild && (
+                    <button type="button" data-testid="overlay-import-items" onClick={() => void doImport('items', buildItemSetPayload({ championId, role, title: `${championName} ${role}`, boots: o.boots?.id ?? null, core: o.items.map((i) => i.id) }))}
+                      className={btn}>{t('ovl.import.items')}</button>
+                  )}
                 </div>
               );
+            });
+            return (<>{els[0]}{els.length > 1 && (
+              <details data-testid="overlay-item-alts" className="rounded-xl border border-white/10 bg-white/[0.03]">
+                <summary className="cursor-pointer px-3 py-2 text-[12px] text-lo-silver">{t('ovl.alts', { n: els.length - 1 })}</summary>
+                <div className="space-y-2.5 p-2">{els.slice(1)}</div>
+              </details>
+            )}</>); })()}
+            {msg && <div role="status" data-testid="overlay-import-msg" className={`text-[12px] font-semibold ${msg.ok ? 'text-emerald-300' : 'text-red-300'}`}>{msg.text}</div>}
+            <div className="text-[10px] text-lo-silver/60">{t('ovl.note')}</div>
+          </section>
+          <section data-testid="overlay-runes" className="space-y-2.5">
+            {(() => {
+              const rp = getRuneProvenance(source, res.runes[0]);
+              return <Sub aside={<span data-testid="overlay-runes-provenance" className={`text-[10px] font-mono ${provTone(rp.kind)}`}>{t(rp.key, { ...rp.params, n: Math.round(Number(rp.params.n)) })}</span>}>{t('ovl.runes')}</Sub>;
             })()}
-            {res.runes.length === 0 && <div className="text-lo-silver">{runes ? t('ovl.build.noRunesFallback', { n: source.games }) : t('overlay.rec.loading')}</div>}
+            {res.runes.length === 0 && <div className="text-lo-silver text-[12px]">{runes ? t('ovl.build.noRunesFallback', { n: Math.round(source.games) }) : t('overlay.rec.loading')}</div>}
             {(() => { const els = res.runes.map((o, i) => {
               const info = runes?.runes.get(o.keystoneId);
               return (
-                <div key={o.keystoneId} data-testid="overlay-rune-option" className={`rounded border p-1.5 flex gap-2 ${i === 0 ? 'border-lo-gold/50 bg-lo-gold/5' : 'border-white/10 bg-white/5'}`}>
-                  {info?.icon ? <SafeImg src={runeIconUrl(info.icon)} alt="" width={32} height={32} className="shrink-0" /> : <div className="w-8 h-8 shrink-0" />}
-                  <div className="min-w-0 flex-1">
-                    <div className="flex justify-between gap-2"><span className="font-bold truncate">{o.keystone}</span><span className="text-lo-silver text-[10px] shrink-0">{o.winRate}% · {o.pickRate}%</span></div>
-                    <div className="flex flex-wrap gap-1 mt-0.5">
-                      <span className="text-[10px] text-sky-300">{t(`ovl.focus.${o.focus}` as TranslationKey)}</span>
-                      {o.lowSample && <span data-testid="overlay-rune-lowsample" className="text-[9px] font-mono rounded border border-amber-400/40 bg-amber-500/10 text-amber-200 px-1">{t('ovl.runes.lowSample', { n: o.games })}</span>}
-                      {o.partial && <span data-testid="overlay-rune-partial" className="text-[9px] rounded border border-white/20 bg-white/5 text-lo-silver px-1">{t('ovl.runes.partial')}</span>}
+                <div key={o.keystoneId} data-testid="overlay-rune-option" className={`rounded-xl border p-3 flex gap-3 ${i === 0 ? 'border-lo-gold/40 bg-lo-gold/[0.06]' : 'border-white/10 bg-white/[0.03]'}`}>
+                  {info?.icon ? <SafeImg src={runeIconUrl(info.icon)} alt="" width={48} height={48} className="shrink-0" /> : <div className="w-12 h-12 shrink-0 rounded-full border border-white/15 bg-white/5" />}
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className="text-[14px] font-bold truncate">{o.keystone}</span>
+                      <span className="text-lo-silver text-[11px] shrink-0 tabular-nums">{o.winRate}% WR · {o.pickRate}%</span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      <Chip tone="info">{t(`ovl.focus.${o.focus}` as TranslationKey)}</Chip>
+                      {o.lowSample && <span data-testid="overlay-rune-lowsample" className="text-[10px] font-mono rounded-md border border-amber-400/30 bg-amber-500/10 text-amber-200 px-1.5 py-0.5">{t('ovl.runes.lowSample', { n: Math.round(o.games) })}</span>}
+                      {o.partial && <span data-testid="overlay-rune-partial" className="text-[10px] rounded-md border border-white/15 bg-white/5 text-lo-silver px-1.5 py-0.5">{t('ovl.runes.partial')}</span>}
                     </div>
                     {(o.main.length > 0 || o.sub.length > 0) && (
-                      <div className="text-[10px] text-lo-silver leading-snug">{[...o.main, ...o.sub].join(' · ')}{o.secondaryTree ? ` (${o.tree} + ${o.secondaryTree})` : ''}</div>
+                      <div className="space-y-1">
+                        {o.main.length > 0 && <div className="flex flex-wrap gap-1">{o.main.map((r) => <span key={r} className="rounded-md bg-white/[0.06] px-1.5 py-0.5 text-[11px] text-lo-beige">{r}</span>)}</div>}
+                        {o.sub.length > 0 && <div className="flex flex-wrap items-center gap-1">{o.secondaryTree && <span className="text-[10px] text-lo-silver/70 mr-0.5">{o.secondaryTree}</span>}{o.sub.map((r) => <span key={r} className="rounded-md bg-white/[0.04] px-1.5 py-0.5 text-[11px] text-lo-silver">{r}</span>)}</div>}
+                      </div>
                     )}
-                    <div className="text-[10px] text-lo-silver/80 leading-snug">{o.why.map(why).join(' · ')}</div>
+                    {o.why.length > 0 && <div className="text-[11px] text-lo-silver/80 leading-snug">{o.why.map(why).join(' · ')}</div>}
                     {bridge?.importBuild && o.pageIds && (
                       <button type="button" data-testid="overlay-import-runes" onClick={() => { const r = buildRunePagePayload(o.pageIds!, o.shards, championName); void doImport('runes', r.payload, r.shardsAssumed); }}
-                        className="mt-1 px-2 py-0.5 rounded border border-lo-gold/50 text-lo-gold text-[10px] font-bold hover:bg-lo-gold/10">{t('ovl.import.runes')}</button>
+                        className={btn}>{t('ovl.import.runes')}</button>
                     )}
                   </div>
                 </div>
               );
             });
             return (<>{els[0]}{els.length > 1 && (
-              <details data-testid="overlay-rune-alts" className="rounded border border-white/10 bg-white/5">
-                <summary className="cursor-pointer px-1.5 py-0.5 text-[10px] text-lo-silver">{t('ovl.alts', { n: els.length - 1 })}</summary>
-                <div className="space-y-1.5 p-1">{els.slice(1)}</div>
+              <details data-testid="overlay-rune-alts" className="rounded-xl border border-white/10 bg-white/[0.03]">
+                <summary className="cursor-pointer px-3 py-2 text-[12px] text-lo-silver">{t('ovl.alts', { n: els.length - 1 })}</summary>
+                <div className="space-y-2.5 p-2">{els.slice(1)}</div>
               </details>
             )}</>); })()}
-          </section>
-          <section data-testid="overlay-items" className="space-y-1.5">
-            {(() => {
-              const bp = getBuildProvenance(source);
-              return (
-                <div className="flex items-baseline justify-between gap-2">
-                  <h3 className="text-[10px] uppercase text-lo-silver/80">{t('ovl.items')}</h3>
-                  <span data-testid="overlay-items-provenance" className={`text-[9px] font-mono ${bp.kind === 'ladder' ? 'text-emerald-300/90' : bp.kind === 'noData' ? 'text-rose-300/90' : 'text-amber-300/90'}`}>{t(bp.key, bp.params)}</span>
-                </div>
-              );
-            })()}
-            {res.builds.length === 0 && <div className="text-lo-silver">{items ? t('ovl.noData') : t('overlay.rec.loading')}</div>}
-            {(() => { const els = res.builds.map((o) => (
-              <div key={o.key} data-testid="overlay-item-option" className="rounded border border-white/10 bg-white/5 p-1.5 space-y-1">
-                <div className="text-[10px] font-bold text-lo-gold">{t(`ovl.build.${o.key}` as TranslationKey)}{o.summary.length > 0 && <span className="text-lo-silver font-normal"> · {o.summary.slice(0, 3).map((n) => t(`ovl.need.${n}` as TranslationKey)).join(', ')}</span>}</div>
-                <div className="flex flex-wrap gap-1">
-                  {o.boots && items && <SafeImg src={itemIconUrl(items.version, String(o.boots.id))} alt={o.boots.name} title={o.boots.name} width={30} height={30} className="rounded border border-white/20" />}
-                  {o.items.map((i, k) => items ? <SafeImg key={i.id} src={itemIconUrl(items.version, String(i.id))} alt={i.name} title={`${k + 1}. ${i.name}`} width={30} height={30} className="rounded border border-lo-gold/30" /> : null)}
-                </div>
-                <div className="text-[10px] text-lo-silver leading-snug">{[o.boots?.name, ...o.items.map((i) => i.name)].filter(Boolean).join(' → ')}</div>
-                {o.items.some((i) => i.why.some((w) => w.code !== 'popular')) && (
-                  <div className="text-[10px] text-lo-silver/80 leading-snug">{o.items.filter((i) => i.why.some((w) => w.code !== 'popular')).slice(0, 3).map((i) => `${i.name}: ${i.why.filter((w) => w.code !== 'popular').map(iWhy).filter(Boolean).join(', ')}`).join(' | ')}</div>
-                )}
-                {bridge?.importBuild && (
-                  <button type="button" data-testid="overlay-import-items" onClick={() => void doImport('items', buildItemSetPayload({ championId, role, title: `${championName} ${role}`, boots: o.boots?.id ?? null, core: o.items.map((i) => i.id) }))}
-                    className="px-2 py-0.5 rounded border border-lo-gold/50 text-lo-gold text-[10px] font-bold hover:bg-lo-gold/10">{t('ovl.import.items')}</button>
-                )}
-              </div>
-            ));
-            return (<>{els[0]}{els.length > 1 && (
-              <details data-testid="overlay-item-alts" className="rounded border border-white/10 bg-white/5">
-                <summary className="cursor-pointer px-1.5 py-0.5 text-[10px] text-lo-silver">{t('ovl.alts', { n: els.length - 1 })}</summary>
-                <div className="space-y-1.5 p-1">{els.slice(1)}</div>
-              </details>
-            )}</>); })()}
-            {msg && <div role="status" data-testid="overlay-import-msg" className={`text-[10px] font-bold ${msg.ok ? 'text-emerald-300' : 'text-red-300'}`}>{msg.text}</div>}
-            <div className="text-[9px] text-lo-silver/60">{t('ovl.note')}</div>
           </section>
         </>
       )}
