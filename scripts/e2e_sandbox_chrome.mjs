@@ -707,20 +707,22 @@ try {
   step('26f. Overlay: importar runas e ítems envía páginas válidas (9 runas, set con campeón)', !!runes && runes.selectedPerkIds?.length === 9 && !!items && items.associatedChampions?.length === 1 && items.blocks?.length >= 1 && shown.length > 0, `${shown}`);
 } catch (e) { step('26f. Importar runas e ítems', false, e.message); }
 
-// Escenario 26h: importación automática al cerrar el draft (opcional): apagada por defecto, activada desde Ajustes
+// Escenario 26h: la importación solo ocurre al tocar el botón; ya no hay importación automática (sin opciones: el usuario decide cuándo escribir en su cliente)
 try {
   const base = `http://localhost:${process.env.PORT || 3111}/?overlay=1&build=1&importdemo=1`;
   await send('Page.navigate', { url: base });
   await waitFor(`document.querySelectorAll('[data-testid="overlay-import-runes"]').length >= 1`, 30000);
   await settle(1200);
   const offCount = await ev(`(window.__imports || []).length`);
+  // Un ajuste viejo guardado con autoImport no debe reactivar nada.
   await ev(`localStorage.setItem('dm_overlay_settings_v1', JSON.stringify({ autoImport: true }))`);
   await send('Page.navigate', { url: base });
-  const ok = await waitFor(`(window.__imports || []).length >= 2`, 30000);
-  const kinds = JSON.parse(await ev(`JSON.stringify((window.__imports || []).map((x) => x[0]))`));
+  await waitFor(`document.querySelectorAll('[data-testid="overlay-import-runes"]').length >= 1`, 30000);
+  await settle(2500);
+  const staleCount = await ev(`(window.__imports || []).length`);
   await ev(`localStorage.removeItem('dm_overlay_settings_v1')`);
-  step('26h. Auto-importar: apagado por defecto; activado envía runas e ítems al cerrar el draft', offCount === 0 && ok && kinds[0] === 'runes' && kinds.includes('items'), JSON.stringify({ offCount, kinds }));
-} catch (e) { step('26h. Auto-importar', false, e.message); }
+  step('26h. Sin importación automática: ni por defecto ni con ajuste viejo guardado', offCount === 0 && staleCount === 0, JSON.stringify({ offCount, staleCount }));
+} catch (e) { step('26h. Sin importación automática', false, e.message); }
 
 // Escenario 26i: aviso de actualización en el overlay y versión instalada en Ajustes
 try {

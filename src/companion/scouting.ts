@@ -17,9 +17,12 @@ export interface ScoutInput {
   championId: string | null;
   matches: Pick<RiotMatchLogEntry, 'championId' | 'role' | 'win' | 'kills' | 'deaths' | 'assists' | 'durationSec' | 'endMs'>[];
   masteries: Pick<RiotMasteryEntry, 'championId' | 'masteryLevel' | 'masteryPoints'>[];
+  /** Nombre visible de un campeón por id (si falta se usa el id). */
+  nameOf?: (championId: string) => string;
 }
 
-export interface ScoutAdvice { tag: ScoutTag; text: string }
+/** `text` es el respaldo en español; la interfaz traduce según `tag` + `params` (claves overlay.scout.adv.*). */
+export interface ScoutAdvice { tag: ScoutTag; text: string; params: Record<string, string | number> }
 
 export interface ScoutReport {
   games: number;
@@ -72,33 +75,36 @@ export function buildScoutReport(input: ScoutInput): ScoutReport {
 
   const tags: ScoutTag[] = [];
   const advice: ScoutAdvice[] = [];
-  const add = (tag: ScoutTag, text: string) => { tags.push(tag); advice.push({ tag, text }); };
+  const nm = (id: string) => input.nameOf?.(id) || id;
+  const add = (tag: ScoutTag, params: Record<string, string | number>, text: string) => { tags.push(tag); advice.push({ tag, text, params }); };
 
   if (games < MIN_GAMES) {
-    add('LOW_SAMPLE', `Solo ${games} partidas recientes: tomá estas lecturas con cautela.`);
+    add('LOW_SAMPLE', { n: games }, `Solo ${games} partidas recientes: tomá estas lecturas con cautela.`);
   } else {
     if (topChampion && topChampion.share >= 0.5 && games >= 10) {
-      add('OTP', `OTP de ${topChampion.championId} (${pct(topChampion.share)} de sus ${games} partidas): conocé su kit y sus ventanas; si el rival ya lo tiene, jugá alrededor de sus cooldowns.`);
+      add('OTP', { champ: nm(topChampion.championId), pct: Math.round(topChampion.share * 100), n: games }, `OTP de ${nm(topChampion.championId)} (${pct(topChampion.share)} de sus ${games} partidas): conocé su kit y sus ventanas; si el rival ya lo tiene, jugá alrededor de sus cooldowns.`);
     }
     if (input.role && withRole >= MIN_GAMES && roleGamesHere / withRole < 0.15) {
-      add('AUTOFILL', `Posible autofill en ${input.role}: solo ${roleGamesHere} de ${withRole} partidas ahí${mainRole ? ` (su rol habitual es ${mainRole})` : ''}. Presioná temprano antes de que se adapte.`);
+      add('AUTOFILL', { role: input.role, here: roleGamesHere, total: withRole, main: mainRole ?? '' }, `Posible autofill en ${input.role}: solo ${roleGamesHere} de ${withRole} partidas ahí${mainRole ? ` (su rol habitual es ${mainRole})` : ''}. Presioná temprano antes de que se adapte.`);
     }
-    if (last5.length === 5 && last5Wins >= 4) add('ON_FIRE', `Racha: ${last5Wins}/5 victorias recientes. No le regales ventaja temprana.`);
-    if (last5.length === 5 && last5Wins <= 1) add('TILTED', `Racha negativa: ${last5Wins}/5 recientes. Puede jugar más arriesgado o más pasivo.`);
-    if (avgDeaths !== null && avgDeaths >= 7) add('DEATHPRONE', `Muere mucho (${avgDeaths.toFixed(1)} muertes por partida): castigá sus sobreextensiones y jugá para el pick.`);
-    if (kapm !== null && kapm >= 0.75 && (avgDeaths ?? 0) >= 5.5) add('AGGRESSIVE', `Estilo agresivo (${kapm.toFixed(2)} participaciones/min con ${(avgDeaths ?? 0).toFixed(1)} muertes): busca peleas; el counter-engage funciona mejor que el espacio.`);
+    if (last5.length === 5 && last5Wins >= 4) add('ON_FIRE', { w: last5Wins }, `Racha: ${last5Wins}/5 victorias recientes. No le regales ventaja temprana.`);
+    if (last5.length === 5 && last5Wins <= 1) add('TILTED', { w: last5Wins }, `Racha negativa: ${last5Wins}/5 recientes. Puede jugar más arriesgado o más pasivo.`);
+    if (avgDeaths !== null && avgDeaths >= 7) add('DEATHPRONE', { d: avgDeaths.toFixed(1) }, `Muere mucho (${avgDeaths.toFixed(1)} muertes por partida): castigá sus sobreextensiones y jugá para el pick.`);
+    if (kapm !== null && kapm >= 0.75 && (avgDeaths ?? 0) >= 5.5) add('AGGRESSIVE', { k: kapm.toFixed(2), d: (avgDeaths ?? 0).toFixed(1) }, `Estilo agresivo (${kapm.toFixed(2)} participaciones/min con ${(avgDeaths ?? 0).toFixed(1)} muertes): busca peleas; el counter-engage funciona mejor que el espacio.`);
   }
 
   if (input.championId) {
     const lvl = mastery?.masteryLevel ?? 0;
     const pts = mastery?.masteryPoints ?? 0;
+    const champ = nm(input.championId);
     if (champMs.length <= 1 && lvl < 4 && pts < 20_000) {
-      add('NEW_PICK', `${input.championId} es nuevo para él (${champMs.length} partidas recientes, ${lvl ? `M${lvl}` : 'sin maestría'}): espera errores de ejecución; forzá intercambios.`);
+      add('NEW_PICK', { champ, g: champMs.length, m: lvl ? `M${lvl}` : '' }, `${champ} es nuevo para él (${champMs.length} partidas recientes, ${lvl ? `M${lvl}` : 'sin maestría'}): espera errores de ejecución; forzá intercambios.`);
     } else if ((lvl >= 6 && pts >= 100_000) || champMs.length >= 6) {
-      add('COMFORT_PICK', `Domina ${input.championId} (${lvl ? `M${lvl}, ${Math.round(pts / 1000)}k pts` : ''}${champMs.length ? `${lvl ? ', ' : ''}${champMs.length} partidas recientes` : ''}): no esperes errores básicos.`);
+      const detail = `${lvl ? `M${lvl}, ${Math.round(pts / 1000)}k pts` : ''}${champMs.length ? `${lvl ? ', ' : ''}${champMs.length} partidas recientes` : ''}`;
+      add('COMFORT_PICK', { champ, detail }, `Domina ${champ} (${detail}): no esperes errores básicos.`);
     }
     if (champMs.length >= 4 && champWins / champMs.length <= 0.35) {
-      add('PICK_WEAK', `Rinde mal con ${input.championId} últimamente (${champWins}/${champMs.length} victorias): es una debilidad para explotar.`);
+      add('PICK_WEAK', { champ, w: champWins, g: champMs.length }, `Rinde mal con ${champ} últimamente (${champWins}/${champMs.length} victorias): es una debilidad para explotar.`);
     }
   }
 

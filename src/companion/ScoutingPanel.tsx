@@ -38,6 +38,10 @@ const TAG_KEY: Record<ScoutTag, TranslationKey> = {
   OTP: 'overlay.tag.OTP', AUTOFILL: 'overlay.tag.AUTOFILL', ON_FIRE: 'overlay.tag.ON_FIRE', TILTED: 'overlay.tag.TILTED', DEATHPRONE: 'overlay.tag.DEATHPRONE',
   AGGRESSIVE: 'overlay.tag.AGGRESSIVE', NEW_PICK: 'overlay.tag.NEW_PICK', COMFORT_PICK: 'overlay.tag.COMFORT_PICK', PICK_WEAK: 'overlay.tag.PICK_WEAK', LOW_SAMPLE: 'overlay.tag.LOW_SAMPLE',
 };
+const ADV_KEY: Record<ScoutTag, TranslationKey> = {
+  OTP: 'overlay.scout.adv.OTP', AUTOFILL: 'overlay.scout.adv.AUTOFILL', ON_FIRE: 'overlay.scout.adv.ON_FIRE', TILTED: 'overlay.scout.adv.TILTED', DEATHPRONE: 'overlay.scout.adv.DEATHPRONE',
+  AGGRESSIVE: 'overlay.scout.adv.AGGRESSIVE', NEW_PICK: 'overlay.scout.adv.NEW_PICK', COMFORT_PICK: 'overlay.scout.adv.COMFORT_PICK', PICK_WEAK: 'overlay.scout.adv.PICK_WEAK', LOW_SAMPLE: 'overlay.scout.adv.LOW_SAMPLE',
+};
 const TAG_COLOR: Partial<Record<ScoutTag, string>> = { ON_FIRE: 'text-emerald-300', COMFORT_PICK: 'text-amber-300', OTP: 'text-amber-300', TILTED: 'text-sky-300', PICK_WEAK: 'text-sky-300', NEW_PICK: 'text-sky-300', DEATHPRONE: 'text-sky-300' };
 
 const WHY_KEY: Record<ScoutFailure, TranslationKey> = {
@@ -51,6 +55,7 @@ export default function ScoutingPanel({ game, champions, fetcher = realFetcher, 
   const { t } = useTranslation();
   const [entries, setEntries] = useState<Record<string, Entry>>({});
   const doneFor = useRef('');
+  const byIdRef = useRef<Map<string, Champion>>(new Map());
 
   useEffect(() => {
     const sig = game.enemies.map((e) => e.puuid).join(',') + '|' + game.region;
@@ -67,7 +72,7 @@ export default function ScoutingPanel({ game, champions, fetcher = realFetcher, 
         for (let p = queue.shift(); p && !cancelled; p = queue.shift()) {
           try {
             const { matches, masteries } = await fetcher(p, region);
-            if (!cancelled) setEntries((prev) => ({ ...prev, [p.puuid]: { status: 'ok', report: buildScoutReport({ role: p.role, championId: p.championId, matches, masteries }) } }));
+            if (!cancelled) setEntries((prev) => ({ ...prev, [p.puuid]: { status: 'ok', report: buildScoutReport({ role: p.role, championId: p.championId, matches, masteries, nameOf: (id) => byIdRef.current.get(id.toLowerCase())?.name ?? id }) } }));
           } catch (e) {
             if (!cancelled) setEntries((prev) => ({ ...prev, [p.puuid]: { status: 'error', why: classifyScoutError(e) } }));
           }
@@ -79,6 +84,7 @@ export default function ScoutingPanel({ game, champions, fetcher = realFetcher, 
   }, [game, fetcher]);
 
   const byId = useMemo(() => new Map(champions.map((c) => [c.id.toLowerCase(), c])), [champions]);
+  byIdRef.current = byId;
   // Si Riot no responde para nadie, una sola línea con los rivales en vez de 5 tarjetas con el mismo error.
   const allFailed = game.enemies.length > 0 && game.enemies.every((e) => entries[e.puuid]?.status === 'error');
   if (allFailed) {
@@ -128,7 +134,7 @@ export default function ScoutingPanel({ game, champions, fetcher = realFetcher, 
                 <div className="flex flex-wrap gap-1 mt-1" data-testid="overlay-scout-tags">
                   {entry.report.tags.map((tag) => <span key={tag} className={`px-1.5 py-px rounded border border-white/15 text-[9.5px] ${TAG_COLOR[tag] ?? 'text-lo-beige'}`}>{t(TAG_KEY[tag])}</span>)}
                 </div>
-                {entry.report.advice.filter((a) => a.tag !== 'LOW_SAMPLE').slice(0, 2).map((a) => <div key={a.tag} className="mt-0.5 text-[10px] leading-snug text-lo-silver">→ {a.text}</div>)}
+                {entry.report.advice.filter((a) => a.tag !== 'LOW_SAMPLE').slice(0, 2).map((a) => <div key={a.tag} className="mt-0.5 text-[10px] leading-snug text-lo-silver">→ {t(ADV_KEY[a.tag], a.params)}</div>)}
               </>
             )}
           </div>
