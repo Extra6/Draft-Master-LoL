@@ -5,7 +5,7 @@
  *  - derecha: sinergia con cada aliado, counter contra cada rival y la lectura del duelo elegido.
  * Todo viene del motor y de la evidencia de ladder; donde falta muestra se muestra "–".
  */
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { memo, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from '../i18n';
 import type { Champion, Role } from '../types';
 import type { CompanionState } from './lcuMapper';
@@ -17,14 +17,15 @@ import { ladderRole } from '../utils/ladderMeta';
 import { computeBlindPickSafety } from './blindPickSafety';
 import OverlayBuild from './OverlayBuild';
 import type { EvidenceScoreBreakdown, RecommendMode } from './recommendMode';
+import { SafeImg } from './SafeImg';
+import { roleLabel } from './overlayHelpers';
 
 const sg = (n: number | null, d = 1) => (n === null ? '–' : `${n > 0 ? '+' : ''}${n.toFixed(d)}`);
 const col = (n: number | null) => (n === null ? 'text-lo-silver/60' : n >= 1 ? 'text-emerald-300' : n <= -1 ? 'text-red-300' : 'text-amber-300');
-const ROLE_ES: Record<Role, string> = { TOP: 'TOP', JUNGLE: 'JUNGLA', MID: 'MID', ADC: 'ADC', SUPPORT: 'SUPPORT' };
 
 function Icon({ c, size = 36, ring = '', dim = false }: { c?: Champion; size?: number; ring?: string; dim?: boolean }) {
   if (!c) return <div style={{ width: size, height: size }} className={`rounded bg-white/10 border border-white/10 ${ring}`} />;
-  return <img src={c.image} alt={c.name} width={size} height={size} draggable={false} className={`rounded border border-white/20 ${dim ? 'opacity-60' : ''} ${ring}`} />;
+  return <SafeImg src={c.image} alt={c.name} width={size} height={size} className={`rounded border border-white/20 ${dim ? 'opacity-60' : ''} ${ring}`} />;
 }
 function Panel({ title, children, testid }: { title: string; children: ReactNode; testid?: string }) {
   return <section data-testid={testid} className="rounded-lg border border-white/10 bg-white/5 p-2"><h2 className="text-[10px] uppercase tracking-wide text-lo-gold mb-1.5 font-semibold">{title}</h2>{children}</section>;
@@ -50,12 +51,12 @@ export interface DashboardProps {
   recommendMode?: RecommendMode;
 }
 
-export default function OverlayDashboard({ state, champ, recs, banRecs, profile, personal, allyIds, showBuild, autoImport, recommendMode }: DashboardProps) {
+const OverlayDashboard = memo(function OverlayDashboard({ state, champ, recs, banRecs, profile, personal, allyIds, showBuild, autoImport, recommendMode }: DashboardProps) {
   const { t } = useTranslation();
   const [rel, setRel] = useState(false);
   const [picked, setPicked] = useState<string | null>(null);
   const [enemyFocus, setEnemyFocus] = useState<string | null>(null);
-  useEffect(() => { let on = true; loadLadderRelations().then(() => on && setRel(true)); return () => { on = false; }; }, []);
+  useEffect(() => { let on = true; loadLadderRelations().then(() => on && setRel(true)).catch(() => {}); return () => { on = false; }; }, []);
 
   const role = state.myRole;
   const me = state.allies.find((a) => a.isMe);
@@ -117,7 +118,7 @@ export default function OverlayDashboard({ state, champ, recs, banRecs, profile,
               <div className="font-bold text-sm truncate flex items-center gap-1.5">
                 <span className="truncate">{champ(focusId)?.name ?? dash}</span>
               </div>
-              <div className="text-[10px] text-lo-silver">{role ? ROLE_ES[role] : dash}{!picked && !myPickId && me?.intentChampionId ? ` · ${t('ovl.dash.hover')}` : ''}</div>
+              <div className="text-[10px] text-lo-silver">{role ? roleLabel(role, t, 'upper') : dash}{!picked && !myPickId && me?.intentChampionId ? ` · ${t('ovl.dash.hover')}` : ''}</div>
             </div>
             {picked && <button type="button" onClick={() => setPicked(null)} className="ml-auto text-[10px] underline text-lo-silver hover:text-lo-gold">{t('ovl.dash.auto')}</button>}
           </div>
@@ -177,7 +178,7 @@ export default function OverlayDashboard({ state, champ, recs, banRecs, profile,
           {enemies.length === 0 ? <p className="text-[11px] text-lo-silver">{t('ovl.dash.noEnemies')}</p> : (
             <ul className="space-y-1">{insight?.counter.map((c) => {
               const est = inferredByEnemy.get(c.id);
-              const sub = est ? t('ovl.dash.roleEst', { role: ROLE_ES[est.role], pct: est.pct }) : undefined;
+              const sub = est ? t('ovl.dash.roleEst', { role: roleLabel(est.role, t, 'upper'), pct: est.pct }) : undefined;
               return <PairRow key={c.id} c={champ(c.id)} me={champ(focusId)} v={c} sub={sub} active={enemyFocus === c.id} onClick={() => setEnemyFocus(enemyFocus === c.id ? null : c.id)} />;
             })}</ul>
           )}
@@ -201,7 +202,7 @@ export default function OverlayDashboard({ state, champ, recs, banRecs, profile,
       {/* Derecha */}
       <div className="space-y-2 min-w-0">
         <Panel title={t('ovl.dash.synergy')} testid="dash-synergy">
-          <ul className="space-y-1">{insight?.synergy.length ? insight.synergy.map((s) => <PairRow key={s.id} c={champ(s.id)} me={champ(focusId)} v={s} sub={s.role ? ROLE_ES[s.role] : undefined} />) : <li className="text-[11px] text-lo-silver">{dash}</li>}</ul>
+          <ul className="space-y-1">{insight?.synergy.length ? insight.synergy.map((s) => <PairRow key={s.id} c={champ(s.id)} me={champ(focusId)} v={s} sub={s.role ? roleLabel(s.role, t, 'upper') : undefined} />) : <li className="text-[11px] text-lo-silver">{dash}</li>}</ul>
         </Panel>
         <Panel title={t('ovl.dash.counter')} testid="dash-counter">
           <ul className="space-y-1">{insight?.counter.length ? insight.counter.map((s) => <PairRow key={s.id} c={champ(s.id)} me={champ(focusId)} v={s} enemy />) : <li className="text-[11px] text-lo-silver">{dash}</li>}</ul>
@@ -224,7 +225,9 @@ export default function OverlayDashboard({ state, champ, recs, banRecs, profile,
       </div>
     </div>
   );
-}
+});
+
+export default OverlayDashboard;
 
 function PairRow({ c, me, v, sub, enemy = false, active = false, onClick }: { key?: string | number; c?: Champion; me?: Champion; v: PairValue; sub?: string; enemy?: boolean; active?: boolean; onClick?: () => void }) {
   const body = (

@@ -4,8 +4,13 @@ import type { Role } from '../types';
 import { itemIconUrl, loadItemCatalog, type ItemCatalog } from '../builds/itemCatalog';
 import { ladderOrdersFor, loadLadderOrders } from '../utils/ladderOrders';
 import type { OrdersEntry } from '../ladder/orders';
+import { SafeImg } from './SafeImg';
 
-const fmtMin = (m: number) => `${Math.floor(m)}:${String(Math.round((m % 1) * 60)).padStart(2, '0').replace(/^60$/, '59')}`;
+const fmtMin = (m: number) => {
+  if (!Number.isFinite(m) || m < 0) return '0:00';
+  const totalSec = Math.round(m * 60);
+  return `${Math.floor(totalSec / 60)}:${String(totalSec % 60).padStart(2, '0')}`;
+};
 const SKILL_TONE: Record<string, string> = { Q: 'bg-sky-500/25 text-sky-200 border-sky-400/40', W: 'bg-emerald-500/25 text-emerald-200 border-emerald-400/40', E: 'bg-amber-500/25 text-amber-200 border-amber-400/40', R: 'bg-rose-500/25 text-rose-200 border-rose-400/40' };
 
 /**
@@ -15,7 +20,7 @@ const SKILL_TONE: Record<string, string> = { Q: 'bg-sky-500/25 text-sky-200 bord
 export default function OverlayOrders({ champ, role }: { champ: string; role: Role }) {
   const [ready, setReady] = useState(false);
   const [items, setItems] = useState<ItemCatalog | null>(null);
-  useEffect(() => { let on = true; loadLadderOrders().then(() => on && setReady(true)); loadItemCatalog().then((c) => on && setItems(c)).catch(() => {}); return () => { on = false; }; }, []);
+  useEffect(() => { let on = true; loadLadderOrders().then(() => on && setReady(true)).catch(() => {}); loadItemCatalog().then((c) => on && setItems(c)).catch(() => {}); return () => { on = false; }; }, []);
   return <OrdersView entry={ready ? ladderOrdersFor(champ, role) : null} ready={ready} items={items} />;
 }
 
@@ -23,7 +28,7 @@ export default function OverlayOrders({ champ, role }: { champ: string; role: Ro
 export function OrdersView({ entry: e, ready, items }: { entry: OrdersEntry | null; ready: boolean; items: ItemCatalog | null }) {
   const { t } = useTranslation();
   const icon = (id: number, size = 26) => items
-    ? <img src={itemIconUrl(items.version, String(id))} alt={items.items.find((i) => String(i.id) === String(id))?.name ?? String(id)} title={items.items.find((i) => String(i.id) === String(id))?.name ?? String(id)} width={size} height={size} className="rounded border border-white/20" draggable={false} />
+    ? <SafeImg src={itemIconUrl(items.version, String(id))} alt={items.items.find((i) => String(i.id) === String(id))?.name ?? String(id)} title={items.items.find((i) => String(i.id) === String(id))?.name ?? String(id)} width={size} height={size} className="rounded border border-white/20" />
     : <span className="inline-block rounded border border-white/10 bg-white/10" style={{ width: size, height: size }} />;
   if (!e) return <div data-testid="overlay-orders-nodata" className="text-[10px] text-lo-silver/70 rounded border border-white/10 bg-black/30 px-1.5 py-1">{ready ? t('ovl.orders.nodata') : t('ovl.vs.loading')}</div>;
   const hasBuy = e.items.length > 0 || !!e.start;

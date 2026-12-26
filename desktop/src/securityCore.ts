@@ -32,11 +32,17 @@ export function createStaticHandler(root: string, getPort: () => number, mime: R
     const urlPath = (req.url || '/').split('?')[0];
     let file = resolveStaticPath(root, urlPath);
     if (!file) { res.statusCode = 400; return res.end(); }
-    if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) {
+    let isFile = false;
+    try { isFile = fs.statSync(file).isFile(); } catch { isFile = false; }
+    if (!isFile) {
       if (urlPath.startsWith('/api/')) { res.statusCode = 404; return res.end(); }
       file = path.join(root, 'index.html');
     }
     res.setHeader('Content-Type', mime[path.extname(file).toLowerCase()] || 'application/octet-stream');
-    fs.createReadStream(file).on('error', () => { res.statusCode = 500; res.end(); }).pipe(res);
+    if (req.method === 'HEAD') { res.statusCode = 200; return res.end(); }
+    fs.createReadStream(file).on('error', () => {
+      if (!res.headersSent) res.statusCode = 500;
+      res.end();
+    }).pipe(res);
   };
 }

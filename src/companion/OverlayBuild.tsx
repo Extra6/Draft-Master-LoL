@@ -8,6 +8,7 @@ import { buildItemSetPayload, buildRunePagePayload } from './buildImport';
 import { ladderItemAdjustments, ladderVs, loadLadderRelations } from '../utils/ladderRelations';
 import { recommendBuilds, recommendRunes, situationNeeds, teamProfile, type ItemWhy, type WhyCode } from '../builds/draftBuildReasoner';
 import type { TranslationKey } from '../i18n';
+import { SafeImg } from './SafeImg';
 
 import type { ResolvedBuildSource } from '../builds/ladderBuilds';
 
@@ -65,24 +66,30 @@ export default function OverlayBuild({
   const bridge = getDesktopBridge() ?? (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('importdemo') === '1'
     ? { importBuild: async (k: string, p: unknown) => { ((window as unknown as { __imports?: unknown[] }).__imports ??= []).push([k, p]); return { ok: true as const, detail: 'created' as const }; } } : null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
   const importError = (code: string) => code === 'NO_CLIENT' ? t('ovl.import.err.NO_CLIENT') : code === 'NO_SLOT' ? t('ovl.import.err.NO_SLOT') : code === 'INVALID' ? t('ovl.import.err.INVALID') : t('ovl.import.err.FAILED');
   const doImport = async (kind: 'runes' | 'items', payload: unknown, assumed = false) => {
     if (!bridge?.importBuild || !payload) return;
-    setMsg(null);
+    if (mountedRef.current) setMsg(null);
     try {
       const r = await bridge.importBuild(kind as 'runes' | 'items', payload);
+      if (!mountedRef.current) return;
       setMsg(r.ok ? { ok: true, text: t(kind === 'items' ? 'ovl.import.itemsOk' : assumed ? 'ovl.import.runesOkAssumed' : 'ovl.import.runesOk') }
         : { ok: false, text: importError((r as { code: string }).code) });
-    } catch { setMsg({ ok: false, text: t('ovl.import.err.FAILED') }); }
+    } catch { if (mountedRef.current) setMsg({ ok: false, text: t('ovl.import.err.FAILED') }); }
   };
   useEffect(() => {
     let on = true;
     if (!itemsCatalog) loadItemCatalog().then((c) => on && setItems(c)).catch(() => {});
     if (!runesCatalog) loadRuneCatalog().then((c) => on && setRunes(c)).catch(() => {});
-    loadLadderRelations().then(() => on && setRel(true));
+    loadLadderRelations().then(() => on && setRel(true)).catch(() => {});
     return () => { on = false; };
   }, [itemsCatalog, runesCatalog]);
-  const source = resolveBuildSource(championId, role, undefined, undefined, items);
+  const source = useMemo(() => resolveBuildSource(championId, role, undefined, undefined, items), [championId, role, items]);
   const b = source.build;
   const effRole = source.sourceRole;
   const res = useMemo(() => {
@@ -179,7 +186,7 @@ export default function OverlayBuild({
               const info = runes?.runes.get(o.keystoneId);
               return (
                 <div key={o.keystoneId} data-testid="overlay-rune-option" className={`rounded border p-1.5 flex gap-2 ${i === 0 ? 'border-lo-gold/50 bg-lo-gold/5' : 'border-white/10 bg-white/5'}`}>
-                  {info?.icon ? <img src={runeIconUrl(info.icon)} alt="" width={32} height={32} className="shrink-0" draggable={false} /> : <div className="w-8 h-8 shrink-0" />}
+                  {info?.icon ? <SafeImg src={runeIconUrl(info.icon)} alt="" width={32} height={32} className="shrink-0" /> : <div className="w-8 h-8 shrink-0" />}
                   <div className="min-w-0 flex-1">
                     <div className="flex justify-between gap-2"><span className="font-bold truncate">{o.keystone}</span><span className="text-lo-silver text-[10px] shrink-0">{o.winRate}% · {o.pickRate}%</span></div>
                     <div className="flex flex-wrap gap-1 mt-0.5">
@@ -221,8 +228,8 @@ export default function OverlayBuild({
               <div key={o.key} data-testid="overlay-item-option" className="rounded border border-white/10 bg-white/5 p-1.5 space-y-1">
                 <div className="text-[10px] font-bold text-lo-gold">{t(`ovl.build.${o.key}` as TranslationKey)}{o.summary.length > 0 && <span className="text-lo-silver font-normal"> · {o.summary.slice(0, 3).map((n) => t(`ovl.need.${n}` as TranslationKey)).join(', ')}</span>}</div>
                 <div className="flex flex-wrap gap-1">
-                  {o.boots && items && <img src={itemIconUrl(items.version, String(o.boots.id))} alt={o.boots.name} title={o.boots.name} width={30} height={30} className="rounded border border-white/20" draggable={false} />}
-                  {o.items.map((i, k) => items ? <img key={i.id} src={itemIconUrl(items.version, String(i.id))} alt={i.name} title={`${k + 1}. ${i.name}`} width={30} height={30} className="rounded border border-lo-gold/30" draggable={false} /> : null)}
+                  {o.boots && items && <SafeImg src={itemIconUrl(items.version, String(o.boots.id))} alt={o.boots.name} title={o.boots.name} width={30} height={30} className="rounded border border-white/20" />}
+                  {o.items.map((i, k) => items ? <SafeImg key={i.id} src={itemIconUrl(items.version, String(i.id))} alt={i.name} title={`${k + 1}. ${i.name}`} width={30} height={30} className="rounded border border-lo-gold/30" /> : null)}
                 </div>
                 <div className="text-[10px] text-lo-silver leading-snug">{[o.boots?.name, ...o.items.map((i) => i.name)].filter(Boolean).join(' → ')}</div>
                 {o.items.some((i) => i.why.some((w) => w.code !== 'popular')) && (

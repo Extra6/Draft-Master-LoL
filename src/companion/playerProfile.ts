@@ -133,17 +133,21 @@ export const RECENT_WR_SHRINK_K = 6;
 
 export function comfortFrom(level: number, points: number, recentGames: number, recentWinRate: number | null): { comfort: ComfortLevel; score: number } {
   // Dominio histórico (puntos/nivel) + práctica reciente (partidas y resultados contraídos hacia 50%).
+  const safePoints = Number.isFinite(points) ? Math.max(0, points) : 0;
+  const safeLevel = Number.isFinite(level) ? Math.max(0, level) : 0;
+  const safeGames = Number.isFinite(recentGames) ? Math.max(0, recentGames) : 0;
   let score = 0;
-  score += Math.min(45, Math.sqrt(Math.max(0, points) / 100_000) * 45);
-  score += Math.min(10, Math.max(0, level - 3) * 2.5);
-  score += Math.min(30, recentGames * 7.5);
-  if (recentGames > 0 && recentWinRate !== null) {
-    const wins = recentWinRate * recentGames;
-    const shrunkWr = (wins + 0.5 * RECENT_WR_SHRINK_K) / (recentGames + RECENT_WR_SHRINK_K);
+  score += Math.min(45, Math.sqrt(safePoints / 100_000) * 45);
+  score += Math.min(10, Math.max(0, safeLevel - 3) * 2.5);
+  score += Math.min(30, safeGames * 7.5);
+  if (safeGames > 0 && recentWinRate !== null && Number.isFinite(recentWinRate)) {
+    const safeWr = Math.max(0, Math.min(1, recentWinRate));
+    const wins = safeWr * safeGames;
+    const shrunkWr = (wins + 0.5 * RECENT_WR_SHRINK_K) / (safeGames + RECENT_WR_SHRINK_K);
     score += Math.max(-10, Math.min(15, (shrunkWr - 0.5) * 60));
   }
   score = Math.round(Math.max(0, Math.min(100, score)));
-  const comfort: ComfortLevel = score >= 65 ? 'MAIN' : score >= 40 ? 'COMFORT' : (points >= 8_000 || recentGames >= 1) ? 'KNOWN' : 'NONE';
+  const comfort: ComfortLevel = score >= 65 ? 'MAIN' : score >= 40 ? 'COMFORT' : (safePoints >= 8_000 || safeGames >= 1) ? 'KNOWN' : 'NONE';
   return { comfort, score };
 }
 
@@ -162,7 +166,7 @@ export function buildPlayerProfile(raw: LcuProfileRaw | null | undefined, dynami
       win: Boolean(s.win),
       kills: s.kills ?? 0, deaths: s.deaths ?? 0, assists: s.assists ?? 0,
       cs: (s.totalMinionsKilled ?? 0) + (s.neutralMinionsKilled ?? 0),
-      durationMin: Math.max(1, (g.gameDuration ?? 0) / 60),
+      durationMin: Math.max(1, (typeof g.gameDuration === 'number' && Number.isFinite(g.gameDuration) ? g.gameDuration : 0) / 60),
       gold: s.goldEarned ?? 0, damage: s.totalDamageDealtToChampions ?? 0, vision: s.visionScore ?? 0,
       createdAt: g.gameCreation ?? null,
       queueId: g.queueId ?? null,
@@ -177,9 +181,11 @@ export function buildPlayerProfile(raw: LcuProfileRaw | null | undefined, dynami
     const id = idOf(m.championId);
     if (!id) continue;
     const c = touch(id);
-    c.level = m.championLevel ?? 0;
-    c.points = m.championPoints ?? 0;
-    c.daysSincePlayed = m.lastPlayTime ? Math.max(0, Math.floor((now - m.lastPlayTime) / 86_400_000)) : null;
+    c.level = typeof m.championLevel === 'number' && Number.isFinite(m.championLevel) ? Math.max(0, m.championLevel) : 0;
+    c.points = typeof m.championPoints === 'number' && Number.isFinite(m.championPoints) ? Math.max(0, m.championPoints) : 0;
+    c.daysSincePlayed = typeof m.lastPlayTime === 'number' && Number.isFinite(m.lastPlayTime) && m.lastPlayTime > 0
+      ? Math.max(0, Math.floor((now - m.lastPlayTime) / 86_400_000))
+      : null;
   }
   accumulateHistoryIntoChampions(champions, recent, now);
 
@@ -347,7 +353,7 @@ export function personalizeRecommendations(
   const out = recs.map((r, idx) => {
     const c = profile.champions[r.championId];
     const comfort: ComfortLevel = c?.comfort ?? 'NONE';
-    const base = typeof r.overallScore === 'number' ? r.overallScore : 50;
+    const base = typeof r.overallScore === 'number' && Number.isFinite(r.overallScore) ? r.overallScore : 50;
     // Sin datos del jugador no se castiga a nadie: el ajuste solo opera si hay perfil.
     const role = options?.role ?? null;
     const baselineWr = role && options?.baselineWrOf ? options.baselineWrOf(r.championId, role) : null;

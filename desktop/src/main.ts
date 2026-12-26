@@ -43,9 +43,12 @@ const MIME: Record<string, string> = {
 };
 
 /** Sirve la web empaquetada solo en 127.0.0.1 (puerto aleatorio). */
-function startStaticServer(): Promise<number> {
+function startStaticServer(): Promise<{ port: number; close: () => void }> {
   const server: http.Server = http.createServer(createStaticHandler(WEB_ROOT, () => (server.address() as { port: number } | null)?.port ?? -1, MIME));
-  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve((server.address() as { port: number }).port)));
+  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({
+    port: (server.address() as { port: number }).port,
+    close: () => { try { server.close(); } catch { /* ya cerrado */ } },
+  })));
 }
 
 // La web (UI del overlay + motor de recomendaciones) se carga desde producción: cada push al repo la actualiza sin reinstalar.
@@ -69,6 +72,10 @@ let historyWindow: BrowserWindow | null = null;
 let clickThrough = false;
 let quitting = false;
 let firstStatus = true;
+let closeStaticServer: (() => void) | null = null;
+let stopWatcher: (() => void) | null = null;
+let refreshInterval: NodeJS.Timeout | null = null;
+let liveTimer: NodeJS.Timeout | null = null;
 
 async function pickWebOrigin(): Promise<string> {
   try {
@@ -79,16 +86,24 @@ async function pickWebOrigin(): Promise<string> {
 }
 
 const loadWeb = (win: BrowserWindow, hash = '') => {
+  const localOrigin = `http://127.0.0.1:${port}`;
+  let blankTimer: NodeJS.Timeout | undefined;
+  const clearBlank = () => { if (blankTimer) { clearTimeout(blankTimer); blankTimer = undefined; } };
+  win.once('closed', clearBlank);
   win.webContents.once('did-fail-load', (_e, _code, _desc, _url, isMainFrame) => {
-    if (isMainFrame && webOrigin !== `http://127.0.0.1:${port}`) void win.loadURL(`http://127.0.0.1:${port}/${hash}`);
+    clearBlank();
+    if (isMainFrame && !win.isDestroyed() && webOrigin !== localOrigin) void win.loadURL(`${localOrigin}/${hash}`);
   });
   // Si la web remota carga pero la app queda en blanco (error de JS en un deploy roto: solo queda el splash de carga de index.html), se pasa a la copia local empaquetada.
-  if (webOrigin !== `http://127.0.0.1:${port}`) {
+  if (webOrigin !== localOrigin) {
     win.webContents.once('did-finish-load', () => {
-      setTimeout(() => {
+      clearBlank();
+      blankTimer = setTimeout(() => {
         if (win.isDestroyed()) return;
+        const curUrl = win.webContents.getURL();
+        if (curUrl.startsWith(localOrigin)) return;
         win.webContents.executeJavaScript(`document.querySelectorAll('#root *').length`)
-          .then((n: unknown) => { if (typeof n !== 'number' || n <= 3) void win.loadURL(`http://127.0.0.1:${port}/${hash}`); })
+          .then((n: unknown) => { if (typeof n !== 'number' || n <= 3) void win.loadURL(`${localOrigin}/${hash}`); })
           .catch(() => { /* ventana cerrada */ });
       }, 8000);
     });
@@ -153,6 +168,7 @@ function createOverlay(): BrowserWindow {
     }, 600);
   };
   win.on('moved', persistBounds); win.on('resized', persistBounds);
+  win.on('closed', () => clearTimeout(saveTimer));
   win.on('close', (e) => { if (!quitting) { e.preventDefault(); win.hide(); } });
   return win;
 }
@@ -189,6 +205,7 @@ function trackBounds(win: BrowserWindow, key: 'appBounds' | 'historyBounds') {
     saveSettings({ ...loadSettings(), [key]: win.getBounds() });
   }, 600); };
   win.on('moved', save); win.on('resized', save);
+  win.on('closed', () => clearTimeout(timer));
 }
 
 function openAppWindow() {
@@ -223,7 +240,7 @@ process.on('unhandledRejection', (e) => { console.error('[companion] promesa rec
 process.on('uncaughtException', (e) => { console.error('[companion] excepción sin capturar:', safeErr(e)); log('error', 'excepción sin capturar:', e); });
 
 let updateState: UpdateState = { kind: 'idle' };
-let updater: { check: () => Promise<UpdateState>; onBusyChanged: (busy: boolean) => void } | null = null;
+let updater: { check: () => Promise<UpdateState>; onBusyChanged: (busy: boolean) => void; dispose: () => void } | null = null;
 const isDraftOrGameActive = () => lastStatus === 'CHAMP_SELECT' || Boolean(lastGame);
 function updateLabel(): string {
   const v = updateState.version ? ` ${updateState.version}` : '';
@@ -272,7 +289,9 @@ if (!gotLock) { app.quit(); } else {
     saveSettings(settings);
     // Sin permisos de cámara, ubicación, etc. para ninguna ventana.
     session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
-    port = await startStaticServer();
+    const srv = await startStaticServer();
+    port = srv.port;
+    closeStaticServer = srv.close;
     webOrigin = await pickWebOrigin();
     overlay = createOverlay();
     const reclampWindows = () => {
@@ -381,13 +400,14 @@ if (!gotLock) { app.quit(); } else {
     // Con clic-a-través activo, solo la barra de controles es clicable: el renderer avisa cuándo el mouse está sobre ella.
     onTrusted('overlay:hover', (_e, over: unknown) => { if (clickThrough) overlay?.setIgnoreMouseEvents(!over, { forward: true }); });
 
-    watchChampSelect(
+    stopWatcher = watchChampSelect(
       (status) => {
         const leftChampSelect = lastStatus === 'CHAMP_SELECT' && status !== 'CHAMP_SELECT';
         const enteredChampSelect = lastStatus !== 'CHAMP_SELECT' && status === 'CHAMP_SELECT';
         lastStatus = status;
         send('companion:status', status);
         if (enteredChampSelect && lastPostGame) { lastPostGame = null; send('companion:postgame', null); }
+        if (enteredChampSelect) updater?.onBusyChanged(true);
         if (leftChampSelect) { void refreshOverlay(); updater?.onBusyChanged(isDraftOrGameActive()); }
         if (settings.autoShowOverlay) {
           if (status === 'CHAMP_SELECT') showOverlay(true, enteredChampSelect);
@@ -399,20 +419,21 @@ if (!gotLock) { app.quit(); } else {
       (s) => { lastSession = s; send('companion:session', s); },
       800,
       (p) => { lastProfile = p; send('companion:profile', p); },
-      (g) => { lastGame = g; send('companion:game', g); if (!g) updater?.onBusyChanged(isDraftOrGameActive()); if (settings.autoShowOverlay && lastStatus !== 'CHAMP_SELECT') { if (g) showOverlay(true); else if (!lastPostGame) overlay?.hide(); } },
+      (g) => { const wasGame = Boolean(lastGame); lastGame = g; send('companion:game', g); if (Boolean(g) !== wasGame) updater?.onBusyChanged(isDraftOrGameActive()); if (settings.autoShowOverlay && lastStatus !== 'CHAMP_SELECT') { if (g) showOverlay(true); else if (!lastPostGame) overlay?.hide(); } },
       (pg) => { lastPostGame = pg; send('companion:postgame', pg); if (settings.autoShowOverlay && lastStatus !== 'CHAMP_SELECT' && pg) showOverlay(true); },
-    );
+    ).stop;
 
-    setInterval(() => { void refreshOverlay(); }, 30 * 60 * 1000);
+    refreshInterval = setInterval(() => { if (!quitting) void refreshOverlay(); }, 30 * 60 * 1000);
 
     // Datos en vivo de la partida (Live Client Data API): solo responde mientras hay partida; sin partida no cuesta nada.
     const pollLive = async () => {
+      if (quitting) return;
       try {
         const live = await fetchLiveClientData();
         const t = (live as { gameData?: { gameTime?: number } } | null)?.gameData?.gameTime;
         const sig = live ? `${Math.floor((t ?? 0) / 2)}` : '';
         if (sig !== lastLiveSig) { lastLiveSig = sig; lastLive = live; send('companion:live', live); }
-      } finally { setTimeout(pollLive, 2000); }
+      } finally { if (!quitting) liveTimer = setTimeout(pollLive, 2000); }
     };
     void pollLive();
 
@@ -437,5 +458,13 @@ if (!gotLock) { app.quit(); } else {
   app.on('window-all-closed', () => { /* queda en la bandeja para que el overlay siga disponible */ });
   app.on('activate', () => { openAppWindow(); });
   app.on('before-quit', () => { quitting = true; });
-  app.on('will-quit', () => unregisterAllShortcuts(globalShortcut));
+  app.on('will-quit', () => {
+    quitting = true;
+    stopWatcher?.(); stopWatcher = null;
+    if (refreshInterval) { clearInterval(refreshInterval); refreshInterval = null; }
+    if (liveTimer) { clearTimeout(liveTimer); liveTimer = null; }
+    updater?.dispose();
+    closeStaticServer?.(); closeStaticServer = null;
+    unregisterAllShortcuts(globalShortcut);
+  });
 }

@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from '../i18n';
 import type { Champion, Role } from '../types';
 import { ladderMatchupView, loadLadderRelations } from '../utils/ladderRelations';
+import { SafeImg } from './SafeImg';
 
 /** Muestra mínima de partidas reales para mostrar un winrate de enfrentamiento sin atenuarlo. */
 export const VS_MIN_RAW = 20;
@@ -32,17 +33,17 @@ interface Row { id: string; role: Role; isMe: boolean }
 
 function Icon({ champ, size }: { champ?: Champion; size: number }) {
   if (!champ) return <div style={{ width: size, height: size }} className="rounded bg-white/10 border border-white/10" />;
-  return <img src={champ.image} alt={champ.name} width={size} height={size} className="rounded border border-white/20" draggable={false} />;
+  return <SafeImg src={champ.image} alt={champ.name} width={size} height={size} className="rounded border border-white/20" />;
 }
 
 /**
  * Al terminar el draft: winrate de cada campeón aliado contra cada campeón enemigo, específicamente (ladder Diamante 4+).
  * Reemplaza al panel de picks cuando ya no queda nada por elegir.
  */
-export default function OverlayVs({ allies, enemyIds, champ }: { allies: Row[]; enemyIds: string[]; champ: (id: string | null | undefined) => Champion | undefined }) {
+const OverlayVs = memo(function OverlayVs({ allies, enemyIds, champ }: { allies: Row[]; enemyIds: string[]; champ: (id: string | null | undefined) => Champion | undefined }) {
   const { t } = useTranslation();
   const [ready, setReady] = useState(false);
-  useEffect(() => { let on = true; loadLadderRelations().then(() => on && setReady(true)); return () => { on = false; }; }, []);
+  useEffect(() => { let on = true; loadLadderRelations().then(() => on && setReady(true)).catch(() => {}); return () => { on = false; }; }, []);
   const cells = useMemo(() => allies.map((a) => enemyIds.map((e) => vsCell(a.id, a.role, e))), [allies, enemyIds, ready]); // eslint-disable-line react-hooks/exhaustive-deps
   const any = cells.some((r) => r.some((c) => c.winRate != null));
   return (
@@ -74,4 +75,6 @@ export default function OverlayVs({ allies, enemyIds, champ }: { allies: Row[]; 
       {!any && <div className="text-[10px] text-lo-silver/70 mt-1">{ready ? t('ovl.vs.empty') : t('ovl.vs.loading')}</div>}
     </div>
   );
-}
+});
+
+export default OverlayVs;

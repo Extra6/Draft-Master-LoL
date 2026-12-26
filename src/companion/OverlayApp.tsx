@@ -41,9 +41,10 @@ import { augmentProfileWithHistory, buildPlayerProfile, personalizeRecommendatio
 import { computeBlindPickSafety, type BlindPickSafety } from './blindPickSafety';
 import { evaluateComfortCounterWarning } from './overlayInsights';
 import { rankImpactBans } from './impactBans';
+import { SafeImg } from './SafeImg';
+import { historySignature, orderAlliesByRole, ROLE_ORDER, roleLabel } from './overlayHelpers';
 
-const ROLE_ORDER: Role[] = ['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'];
-const ROLE_ES: Record<Role, string> = { TOP: 'TOP', JUNGLE: 'JUNGLA', MID: 'MID', ADC: 'ADC', SUPPORT: 'SUPPORT' };
+const EMPTY_BANS: PersonalizedRecommendation[] = [];
 
 function useWideLayout(min = 900): boolean {
   const [wide, setWide] = useState(() => typeof window !== 'undefined' && window.innerWidth >= min);
@@ -70,7 +71,7 @@ function useChampions(): { champs: Champion[]; failed: boolean; retry: () => voi
 
 function ChampIcon({ champ, size = 28, dim = false }: { champ?: Champion; size?: number; dim?: boolean }) {
   if (!champ) return <div style={{ width: size, height: size }} className="rounded bg-white/10 border border-white/10" />;
-  return <img src={champ.image} alt={champ.name} width={size} height={size} className={`rounded border border-white/20 ${dim ? 'opacity-70' : ''}`} draggable={false} />;
+  return <SafeImg src={champ.image} alt={champ.name} width={size} height={size} className={`rounded border border-white/20 ${dim ? 'opacity-70' : ''}`} />;
 }
 
 const sgn = (n: number) => `${n > 0 ? '+' : ''}${Math.round(n)}`;
@@ -87,13 +88,14 @@ interface LadderNotice { outdated: boolean; ladderPatch: string | null; currentP
 const TurnTimer = memo(function TurnTimer({ timeLeftMs, receivedAt }: { timeLeftMs: number | null; receivedAt: number }) {
   const { t } = useTranslation();
   const [now, setNow] = useState(() => Date.now());
+  const valid = timeLeftMs != null && Number.isFinite(timeLeftMs) && Number.isFinite(receivedAt);
   useEffect(() => {
-    if (timeLeftMs == null) return;
+    if (!valid) return;
     setNow(Date.now());
     const id = setInterval(() => setNow(Date.now()), 500);
     return () => clearInterval(id);
-  }, [timeLeftMs, receivedAt]);
-  if (timeLeftMs == null) return null;
+  }, [valid, timeLeftMs, receivedAt]);
+  if (!valid) return null;
   const secondsLeft = Math.max(0, Math.round((timeLeftMs - (now - receivedAt)) / 1000));
   return <span className={`font-mono ${secondsLeft <= 5 ? 'text-red-400 animate-pulse' : 'text-lo-gold'}`}>{t('overlay.seconds', { s: secondsLeft })}</span>;
 });
@@ -405,6 +407,7 @@ function Slider({ label, value, min, max, step = 1, fmt, onChange, id }: { label
 }
 
 function SettingsPanel({ cfg, set, profile, update, getDiagnostic }: { cfg: OverlaySettings; set: (p: Partial<OverlaySettings>) => void; profile: PlayerProfile; update: UpdateApi; getDiagnostic: () => Promise<DiagnosticInput> }) {
+  const { t } = useTranslation();
   const [diagMsg, setDiagMsg] = useState<string | null>(null);
   const [shortcuts, setShortcuts] = useState<ShortcutBridgeState | null>(null);
   const bridge = getDesktopBridge();
@@ -417,7 +420,6 @@ function SettingsPanel({ cfg, set, profile, update, getDiagnostic }: { cfg: Over
     try { await navigator.clipboard.writeText(buildDiagnosticReport(await getDiagnostic())); setDiagMsg(t('ovl.set.diag.ok')); }
     catch { setDiagMsg(t('ovl.set.diag.err')); }
   };
-  const { t } = useTranslation();
   const hasProfile = profile.hasData;
   const prev = masteryPreview(profile, cfg.masteryWeight);
   const sign = (n: number) => (n > 0 ? `+${n}` : `${n}`);
@@ -555,10 +557,20 @@ export default function OverlayApp() {
 
   const baseProfile = useMemo(() => (profileRaw ? buildPlayerProfile(profileRaw, keyMap) : EMPTY_PROFILE), [profileRaw, keyMap]);
   // Partidas del cliente → historial local (solo con la app de escritorio); y el historial propio vuelve al perfil.
+  const profilePuuid = profileRaw?.puuid ?? null;
   useEffect(() => {
     if (demo || baseProfile.recent.length === 0) return;
-    try { recordEntries(baseProfile.recent.map(entryFromRecentGame).filter((e): e is NonNullable<typeof e> => !!e).map((e) => (profileRaw?.puuid ? { ...e, puuid: profileRaw.puuid } : e))); setHistoryVersion((v) => v + 1); } catch { /* sin almacenamiento */ }
-  }, [baseProfile, demo]);
+    try {
+      const incoming = baseProfile.recent
+        .map(entryFromRecentGame)
+        .filter((e): e is NonNullable<typeof e> => !!e)
+        .map((e) => (profilePuuid ? { ...e, puuid: profilePuuid } : e));
+      if (incoming.length === 0) return;
+      const beforeSig = historySignature(loadHistory());
+      const merged = recordEntries(incoming);
+      if (historySignature(merged) !== beforeSig) setHistoryVersion((v) => v + 1);
+    } catch { /* sin almacenamiento */ }
+  }, [baseProfile, demo, profilePuuid]);
   const profile = useMemo(() => (demo ? baseProfile : augmentProfileWithHistory(baseProfile, historyToRecentGames(loadHistory()))), [baseProfile, demo, historyVersion]);
   const [streakDismissed, setStreakDismissed] = useState<number | null>(null);
   const streakDemo = demoParams.get('streakdemo') === '1';
@@ -724,10 +736,10 @@ export default function OverlayApp() {
             overallScore: b.score,
             baseScore: b.score,
             reasoning: b.reason === 'counter' && b.counterThreatPts !== null
-              ? t('ovl.ban.impactCounter', { diff: b.counterThreatPts.toFixed(1), pr: b.pickRate.toFixed(1), role: ROLE_ES[b.topRole] })
+              ? t('ovl.ban.impactCounter', { diff: b.counterThreatPts.toFixed(1), pr: b.pickRate.toFixed(1), role: roleLabel(b.topRole, t, 'upper') })
               : b.reason === 'team_counter'
-                ? t('ovl.ban.impactTeamCounter', { pr: b.pickRate.toFixed(1), role: ROLE_ES[b.topRole] })
-                : t('ovl.ban.impactMeta', { pr: b.pickRate.toFixed(1), wr: (b.winRate * 100).toFixed(1), role: ROLE_ES[b.topRole] }),
+                ? t('ovl.ban.impactTeamCounter', { pr: b.pickRate.toFixed(1), role: roleLabel(b.topRole, t, 'upper') })
+                : t('ovl.ban.impactMeta', { pr: b.pickRate.toFixed(1), wr: (b.winRate * 100).toFixed(1), role: roleLabel(b.topRole, t, 'upper') }),
             personal: { comfort: 'KNOWN' as ComfortLevel, bonus: 0, note: '' },
           } as PersonalizedRecommendation)),
           failed: false,
@@ -762,10 +774,31 @@ export default function OverlayApp() {
       recentErrors,
     };
   }, [bridge, update.installedVersion, update.info, status, gamePatch, cfg]);
-  const me = useMemo(() => state?.allies.find((a) => a.isMe), [state]);
+  const me = useMemo(() => stateRef.current?.allies.find((a) => a.isMe), [draftKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const buildChamp = me?.championId ?? null;
-  const allyIds = useMemo(() => (state ? state.allies.filter((a) => !a.isMe && a.championId).map((a) => a.championId as string) : []), [state]);
-  const draftDone = useMemo(() => !!state && !!buildChamp && !!state.myRole && (state.phase === 'FINALIZATION' || (state.enemyPickCount >= 5 && state.allies.every((a) => a.championId))), [state, buildChamp]);
+  const allyIds = useMemo(() => {
+    const st = stateRef.current;
+    return st ? st.allies.filter((a) => !a.isMe && a.championId).map((a) => a.championId as string) : [];
+  }, [draftKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const draftDone = useMemo(() => {
+    const st = stateRef.current;
+    return !!st && !!buildChamp && !!st.myRole && (st.phase === 'FINALIZATION' || (st.enemyPickCount >= 5 && st.allies.every((a) => a.championId)));
+  }, [draftKey, buildChamp]); // eslint-disable-line react-hooks/exhaustive-deps
+  const orderedAllies = useMemo(() => {
+    const st = stateRef.current;
+    return st ? orderAlliesByRole(st.allies) : [];
+  }, [draftKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const vsAllies = useMemo(
+    () => ROLE_ORDER.map((role, i) => {
+      const a = orderedAllies[i];
+      return a?.championId ? { id: a.championId, role: a.role ?? role, isMe: !!a.isMe } : null;
+    }).filter((x): x is { id: string; role: Role; isMe: boolean } => !!x),
+    [orderedAllies],
+  );
+  const enemyPickedIds = useMemo(() => {
+    const st = stateRef.current;
+    return st ? (st.enemyPickedIds.filter(Boolean) as string[]) : [];
+  }, [draftKey]); // eslint-disable-line react-hooks/exhaustive-deps
   // Con el draft cerrado se muestran primero los cruces (tu equipo vs el rival); la build pasa a ser lo principal cuando empieza la partida.
   const showBuild = !!buildChamp && !!state?.myRole && tab === 'build';
   const showVs = !showBuild && !!state && (tab === 'vs' || (tab === 'auto' && draftDone));
@@ -807,16 +840,17 @@ export default function OverlayApp() {
   const myPicks = state ? state.draft[state.mySide === 'BLUE' ? 'bluePicks' : 'redPicks'] : [];
 
   const bansEl = useMemo(() => {
-    if (!state || game || !cfg.showBanned || state.draft.blueBans.length + state.draft.redBans.length === 0) return null;
-    const mine = state.mySide === 'BLUE' ? state.draft.blueBans : state.draft.redBans;
-    const theirs = state.mySide === 'BLUE' ? state.draft.redBans : state.draft.blueBans;
+    const st = stateRef.current;
+    if (!st || game || !cfg.showBanned || st.draft.blueBans.length + st.draft.redBans.length === 0) return null;
+    const mine = st.mySide === 'BLUE' ? st.draft.blueBans : st.draft.redBans;
+    const theirs = st.mySide === 'BLUE' ? st.draft.redBans : st.draft.blueBans;
     const group = (ids: string[], label: string, id: string, cls = '') => (
       <div className={`flex items-center gap-1 min-w-0 ${cls}`} data-testid={id}><span className="text-[9px] uppercase text-lo-silver/80 shrink-0">{label}</span>
         <div className="flex flex-wrap gap-0.5">{ids.filter(Boolean).map((b, i) => <span key={`${b}${i}`} title={champ(b)?.name ?? b}><ChampIcon champ={champ(b)} size={22} dim /></span>)}</div></div>);
     // Panel ancho: los bans van a los costados de la fila de equipos (ahorra una fila entera de alto).
     if (wide) return <div data-testid="overlay-banned">{group(mine, t('ovl.banned.mine'), 'overlay-banned-mine', 'absolute left-0 top-7')}{group(theirs, t('ovl.banned.theirs'), 'overlay-banned-theirs', 'absolute right-0 top-0')}</div>;
     return <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1" data-testid="overlay-banned">{group(mine, t('ovl.banned.mine'), 'overlay-banned-mine')}{group(theirs, t('ovl.banned.theirs'), 'overlay-banned-theirs')}</div>;
-  }, [state, game, cfg.showBanned, wide, champ, t]);
+  }, [draftKey, game, cfg.showBanned, wide, champ, t]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <main data-testid="overlay-root" className="w-full h-full min-h-screen text-[12px] text-lo-beige select-none bg-[#08101a]" style={{ zoom: cfg.scale / 100 } as CSSProperties}>
@@ -824,7 +858,7 @@ export default function OverlayApp() {
       <div className="overflow-y-auto" style={{ maxHeight: `${100 / (cfg.scale / 100)}vh` }}>
         <div data-overlay-interactive className="flex items-center justify-between px-3 py-2 bg-white/5 border-b border-white/10" style={{ WebkitAppRegion: 'drag' } as CSSProperties}>
           <div className="flex items-center gap-2">
-            <span className={`inline-block w-2 h-2 rounded-full ${status === 'CHAMP_SELECT' ? 'bg-emerald-400' : status === 'IN_CLIENT' ? 'bg-amber-400' : 'bg-red-500'}`} title={demo ? t('overlay.demo') : statusText} data-testid="overlay-dot" />
+            <span className={`inline-block w-2 h-2 rounded-full ${status === 'CHAMP_SELECT' ? 'bg-emerald-400' : status === 'IN_CLIENT' ? 'bg-amber-400' : status === 'DEGRADED_LCU' ? 'bg-orange-400' : 'bg-red-500'}`} title={demo ? t('overlay.demo') : statusText} data-testid="overlay-dot" />
             <div className="font-bold tracking-wider text-lo-gold text-[11px] uppercase">{t('overlay.title')}</div>
           </div>
           <div className="flex gap-1" style={{ WebkitAppRegion: 'no-drag' } as CSSProperties}>
@@ -935,13 +969,14 @@ export default function OverlayApp() {
               <div className={`flex items-start gap-2 ${wide ? 'justify-center gap-8' : 'justify-between'}`} data-testid="overlay-teams">
                 <div className="flex gap-1" data-testid="overlay-allies">
                   {ROLE_ORDER.map((role, i) => {
-                    const a = state.allies.find((x) => x.role === role) ?? state.allies[i];
+                    const a = orderedAllies[i];
                     const id = a?.championId ?? myPicks[i]?.championId ?? null;
                     const intent = !id ? a?.intentChampionId : null;
+                    const label = roleLabel(a?.role ?? role, t, 'upper');
                     return (
-                      <span key={role} className="flex flex-col items-center gap-0.5" title={champ(id ?? intent)?.name ?? ROLE_ES[role]}>
+                      <span key={role} className="flex flex-col items-center gap-0.5" title={champ(id ?? intent)?.name ?? label}>
                         <span className={`rounded ${a?.isMe ? 'ring-2 ring-lo-gold' : ''}`}><ChampIcon champ={champ(id ?? intent)} size={34} dim={!id && !!intent} /></span>
-                        <span className={`text-[8px] leading-none ${a?.isMe ? 'text-lo-gold font-bold' : 'text-lo-silver/70'}`}>{ROLE_ES[role]}</span>
+                        <span className={`text-[8px] leading-none ${a?.isMe ? 'text-lo-gold font-bold' : 'text-lo-silver/70'}`}>{label}</span>
                       </span>
                     );
                   })}
@@ -962,19 +997,19 @@ export default function OverlayApp() {
               {!wide && bansEl}
 
               {wide && state.myRole ? (
-                <OverlayDashboard state={state} champ={champ} recs={pickRecs} banRecs={bansOpen ? banRecs : []} profile={profile} personal={profile.hasData} allyIds={allyIds} showBuild={showBuild || (wide && draftDone && tab === 'auto')} autoImport={cfg.autoImport && draftDone} recommendMode={cfg.recommendMode} />
+                <OverlayDashboard state={state} champ={champ} recs={pickRecs} banRecs={bansOpen ? banRecs : EMPTY_BANS} profile={profile} personal={profile.hasData} allyIds={allyIds} showBuild={showBuild || (wide && draftDone && tab === 'auto')} autoImport={cfg.autoImport && draftDone} recommendMode={cfg.recommendMode} />
               ) : showVs ? (
                 <OverlayVs
-                  allies={ROLE_ORDER.map((role, i) => { const a = state.allies.find((x) => x.role === role) ?? state.allies[i]; return a?.championId ? { id: a.championId, role, isMe: !!a.isMe } : null; }).filter((x): x is { id: string; role: Role; isMe: boolean } => !!x)}
-                  enemyIds={state.enemyPickedIds.filter(Boolean) as string[]}
+                  allies={vsAllies}
+                  enemyIds={enemyPickedIds}
                   champ={champ}
                 />
               ) : showBuild && buildChamp ? (
-                <OverlayBuild championId={buildChamp} championName={champ(buildChamp)?.name ?? buildChamp} role={state.myRole as Role} allies={allyIds} enemies={state.enemyPickedIds} autoImport={cfg.autoImport && draftDone} />
+                <OverlayBuild championId={buildChamp} championName={champ(buildChamp)?.name ?? buildChamp} role={state.myRole as Role} allies={allyIds} enemies={enemyPickedIds} autoImport={cfg.autoImport && draftDone} />
               ) : (
                 <>
                   {ladderMeta === null && <OverlayEmptyNotice kind="noLadder" />}
-                  <RecList role={state.myRole} testid="overlay-picks" title={state.myRole ? t('ovl.picks', { role: ROLE_ES[state.myRole] }) : t('overlay.rec.noRole')} recs={state.myRole ? pickRecs : []} emptyText={!state.myRole ? t('overlay.rec.noRole') : basePickResult.failed ? t('ovl.data.error') : champsFailed && champions.length === 0 ? t('ovl.data.error') : undefined} champ={champ} personal={profile.hasData} hint={state.enemyPickCount < 5 ? t('ovl.pending', { n: 5 - state.enemyPickCount }) : ''} cfg={effectiveCfg} profile={profile} collapsed={cfg.collapsePicks} onToggle={toggleCollapsePicks} ladderByChamp={ladderByChamp} blindByChamp={blindByChamp} ladderNotice={ladderNotice} recommendMode={cfg.recommendMode} engineRanks={basePickResult.engineRanks} />
+                  <RecList role={state.myRole} testid="overlay-picks" title={state.myRole ? t('ovl.picks', { role: roleLabel(state.myRole, t, 'upper') }) : t('overlay.rec.noRole')} recs={state.myRole ? pickRecs : []} emptyText={!state.myRole ? t('overlay.rec.noRole') : basePickResult.failed ? t('ovl.data.error') : champsFailed && champions.length === 0 ? t('ovl.data.error') : undefined} champ={champ} personal={profile.hasData} hint={state.enemyPickCount < 5 ? t('ovl.pending', { n: 5 - state.enemyPickCount }) : ''} cfg={effectiveCfg} profile={profile} collapsed={cfg.collapsePicks} onToggle={toggleCollapsePicks} ladderByChamp={ladderByChamp} blindByChamp={blindByChamp} ladderNotice={ladderNotice} recommendMode={cfg.recommendMode} engineRanks={basePickResult.engineRanks} />
                   {bansOpen && <RecList testid="overlay-bans-recs" title={t('ovl.bans')} recs={banRecs} emptyText={banRecResult.failed || (champsFailed && champions.length === 0) ? t('ovl.data.error') : undefined} champ={champ} personal={false} hint="" cfg={effectiveCfg} profile={profile} isBan collapsed={cfg.collapseBans} onToggle={toggleCollapseBans} />}
                 </>
               )}

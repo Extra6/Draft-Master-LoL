@@ -10,9 +10,10 @@ import {
   type PostGameMatchInput,
 } from './postGame';
 
-type PostGameTab = 'SUMMARY' | 'PHASES' | 'DEATHS' | 'PATTERNS';
+import { SafeImg } from './SafeImg';
+import { roleLabel } from './overlayHelpers';
 
-const ROLE_LABEL: Record<Role, string> = { TOP: 'Top', JUNGLE: 'Jungla', MID: 'Mid', ADC: 'ADC', SUPPORT: 'Support' };
+type PostGameTab = 'SUMMARY' | 'PHASES' | 'DEATHS' | 'PATTERNS';
 
 const PHASE_KEY: Record<GamePhaseId, TranslationKey> = {
   EARLY: 'overlay.post.phase.EARLY',
@@ -35,7 +36,7 @@ const VERDICT_COLOR: Record<PhaseVerdict, string> = {
 };
 
 function signed(n: number | null): string {
-  if (n === null) return '—';
+  if (n === null || !Number.isFinite(n)) return '—';
   const r = Math.round(n);
   return r >= 0 ? `+${r.toLocaleString('en-US')}` : `${r.toLocaleString('en-US')}`;
 }
@@ -80,14 +81,13 @@ export default function PostGamePanel({
       <div className="flex items-start justify-between gap-2 pb-2 border-b border-white/10">
         <div className="flex items-center gap-2.5 min-w-0">
           {myChamp ? (
-            <img
+            <SafeImg
               src={myChamp.image}
               alt={myChamp.name}
               width={34}
               height={34}
               referrerPolicy="no-referrer"
               className="rounded border border-white/20 shrink-0"
-              draggable={false}
             />
           ) : (
             <div className="w-[34px] h-[34px] rounded bg-white/10 border border-white/15 shrink-0" />
@@ -107,7 +107,7 @@ export default function PostGamePanel({
               {analysis.me.role && (
                 <>
                   <span aria-hidden="true" className="text-lo-silver">·</span>
-                  <span className="text-lo-silver font-normal">{ROLE_LABEL[analysis.me.role]}</span>
+                  <span className="text-lo-silver font-normal">{roleLabel(analysis.me.role, t, 'title')}</span>
                 </>
               )}
               <span aria-hidden="true" className="text-lo-silver">·</span>

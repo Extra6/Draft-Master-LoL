@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation, type TranslationKey } from '../i18n';
 import type { Champion } from '../types';
 import type { RiotRegion, RiotMatchLogEntry, RiotMasteryEntry } from '../teamPrep/types';
 import { syncRiotPlayer } from '../services/riotClient';
 import { buildScoutReport, type ScoutReport, type ScoutTag } from './scouting';
 import type { LiveGame, LivePlayer } from './liveGame';
+import { SafeImg } from './SafeImg';
+import { roleLabel } from './overlayHelpers';
 
 export type ScoutFetcher = (p: LivePlayer, region: string) => Promise<{ matches: RiotMatchLogEntry[]; masteries: RiotMasteryEntry[] }>;
 
@@ -76,7 +78,7 @@ export default function ScoutingPanel({ game, champions, fetcher = realFetcher, 
     return () => { cancelled = true; doneFor.current = ''; };
   }, [game, fetcher]);
 
-  const byId = new Map(champions.map((c) => [c.id.toLowerCase(), c]));
+  const byId = useMemo(() => new Map(champions.map((c) => [c.id.toLowerCase(), c])), [champions]);
   // Si Riot no responde para nadie, una sola línea con los rivales en vez de 5 tarjetas con el mismo error.
   const allFailed = game.enemies.length > 0 && game.enemies.every((e) => entries[e.puuid]?.status === 'error');
   if (allFailed) {
@@ -87,7 +89,7 @@ export default function ScoutingPanel({ game, champions, fetcher = realFetcher, 
           <div className="flex gap-1 shrink-0">
             {game.enemies.map((e) => {
               const champ = e.championId ? byId.get(e.championId.toLowerCase()) : undefined;
-              return champ ? <img key={e.puuid} src={champ.image} alt={champ.name} width={22} height={22} className="rounded border border-white/20" draggable={false} /> : <div key={e.puuid} className="w-[22px] h-[22px] rounded bg-white/10" />;
+              return champ ? <SafeImg key={e.puuid} src={champ.image} alt={champ.name} width={22} height={22} className="rounded border border-white/20" /> : <div key={e.puuid} className="w-[22px] h-[22px] rounded bg-white/10" />;
             })}
           </div>
           <div className="text-[10px] text-amber-300 leading-snug">{t(WHY_KEY[(entries[game.enemies[0].puuid] as { why: ScoutFailure }).why])}</div>
@@ -107,9 +109,9 @@ export default function ScoutingPanel({ game, champions, fetcher = realFetcher, 
         return (
           <div key={e.puuid} className="rounded border border-white/10 bg-white/5 p-1.5" data-testid="overlay-scout-card">
             <div className="flex items-center gap-2">
-              {champ ? <img src={champ.image} alt={champ.name} width={26} height={26} className="rounded border border-white/20" draggable={false} /> : <div className="w-[26px] h-[26px] rounded bg-white/10" />}
+              {champ ? <SafeImg src={champ.image} alt={champ.name} width={26} height={26} className="rounded border border-white/20" /> : <div className="w-[26px] h-[26px] rounded bg-white/10" />}
               <div className="min-w-0 flex-1">
-                <div className="font-bold truncate text-[11px]">{champ?.name ?? e.championId ?? '—'}{e.role ? ` · ${e.role}` : ''}</div>
+                <div className="font-bold truncate text-[11px]">{champ?.name ?? e.championId ?? '—'}{e.role ? ` · ${roleLabel(e.role, t, 'title')}` : ''}</div>
                 {entry?.status === 'ok' && (
                   <div className="text-[10px] text-lo-silver">
                     {entry.report.winRate !== null && t('overlay.scout.record', { wr: Math.round(entry.report.winRate * 100), n: entry.report.games })}

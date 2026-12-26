@@ -16,6 +16,10 @@ export function setupAutoUpdate(opts: {
 }) {
   let state: UpdateState = { kind: app.isPackaged ? 'idle' : 'unsupported' };
   let retryTimer: NodeJS.Timeout | undefined;
+  let startupTimer: NodeJS.Timeout | undefined;
+  let periodicTimer: NodeJS.Timeout | undefined;
+  let disposed = false;
+  let sawErrorInCheck = false;
   let promptedVersion: string | null = null;
   let prompting = false;
   const isBusy = opts.isBusy ?? (() => false);
@@ -24,8 +28,9 @@ export function setupAutoUpdate(opts: {
   const clearRetry = () => { if (retryTimer) { clearTimeout(retryTimer); retryTimer = undefined; } };
   const scheduleRetry = () => {
     clearRetry();
+    if (disposed) return;
     const attempt = Math.max(0, (state.retryAttempt ?? 1) - 1);
-    retryTimer = setTimeout(() => { void check(); }, nextRetryDelayMs(attempt));
+    retryTimer = setTimeout(() => { if (!disposed) void check(); }, nextRetryDelayMs(attempt));
   };
 
   const maybePromptRestart = async () => {
@@ -60,6 +65,7 @@ export function setupAutoUpdate(opts: {
       check: async () => state,
       getState: () => state,
       onBusyChanged: (_busy: boolean) => {},
+      dispose: () => {},
     };
   }
 
@@ -70,25 +76,38 @@ export function setupAutoUpdate(opts: {
   autoUpdater.on('update-available', (i) => apply({ type: 'available', version: i.version }));
   autoUpdater.on('update-not-available', () => apply({ type: 'not-available' }));
   autoUpdater.on('download-progress', (p) => apply({ type: 'progress', percent: p.percent }));
-  autoUpdater.on('error', (e) => apply({ type: 'error', message: e }));
+  autoUpdater.on('error', (e) => { sawErrorInCheck = true; apply({ type: 'error', message: e }); });
   autoUpdater.on('update-downloaded', (i) => {
     apply({ type: 'downloaded', version: i.version, busy: isBusy() });
     void maybePromptRestart();
   });
 
   const check = async () => {
+    if (disposed) return state;
     if (state.kind === 'checking' || state.kind === 'available' || state.kind === 'downloading' || state.kind === 'ready') return state;
-    try { await autoUpdater.checkForUpdates(); } catch (e) { apply({ type: 'error', message: e }); }
+    sawErrorInCheck = false;
+    try { await autoUpdater.checkForUpdates(); } catch (e) { if (!sawErrorInCheck) apply({ type: 'error', message: e }); }
     return state;
   };
   const onBusyChanged = (busy: boolean) => {
+    if (disposed) return;
+    if (busy && state.kind === 'ready' && !state.deferred) {
+      apply({ type: 'busy-set' });
+      return;
+    }
     if (!busy && state.kind === 'ready') {
       if (state.deferred) apply({ type: 'busy-cleared' });
       void maybePromptRestart();
     }
   };
+  const dispose = () => {
+    disposed = true;
+    clearRetry();
+    if (startupTimer) { clearTimeout(startupTimer); startupTimer = undefined; }
+    if (periodicTimer) { clearInterval(periodicTimer); periodicTimer = undefined; }
+  };
 
-  setTimeout(() => { void check(); }, 20_000);
-  setInterval(() => { void check(); }, CHECK_EVERY_MS);
-  return { check, getState: () => state, onBusyChanged };
+  startupTimer = setTimeout(() => { if (!disposed) void check(); }, 20_000);
+  periodicTimer = setInterval(() => { if (!disposed) void check(); }, CHECK_EVERY_MS);
+  return { check, getState: () => state, onBusyChanged, dispose };
 }

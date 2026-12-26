@@ -17,6 +17,7 @@ export type UpdateEvent =
   | { type: 'not-available' }
   | { type: 'progress'; percent: number }
   | { type: 'downloaded'; version: string; busy?: boolean }
+  | { type: 'busy-set' }
   | { type: 'busy-cleared' }
   | { type: 'error'; message: unknown };
 
@@ -38,6 +39,10 @@ export function shouldPromptUpdateRestart(state: UpdateState, busy: boolean): bo
 /** Una actualización ya descargada no se pisa con una nueva búsqueda, un "sin novedades" ni un error de red posterior. */
 export function nextUpdateState(state: UpdateState, ev: UpdateEvent): UpdateState {
   if (state.kind === 'unsupported') return state;
+  if (ev.type === 'busy-set') {
+    if (state.kind === 'ready' && !state.deferred) return { ...state, deferred: true };
+    return state;
+  }
   if (ev.type === 'busy-cleared') {
     if (state.kind === 'ready' && state.deferred) return { ...state, deferred: false };
     return state;

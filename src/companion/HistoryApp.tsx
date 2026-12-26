@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation, type TranslationKey } from '../i18n';
+import { SafeImg } from './SafeImg';
 import PracticePanel from './PracticePanel';
 import { applyBackup, backupFileName, buildBackup, parseBackup } from './backup';
 import { loadNotes, saveNotes } from './matchupNotes';
@@ -33,7 +34,7 @@ export function useChampions(): Map<string, Champion> {
 
 export function Icon({ champs, id, size = 28 }: { champs: Map<string, Champion>; id: string | null; size?: number }) {
   const c = id ? champs.get(id.toLowerCase()) : undefined;
-  return c ? <img src={c.image} alt={c.name} width={size} height={size} className="rounded border border-white/20" draggable={false} /> : <div style={{ width: size, height: size }} className="rounded bg-white/10 border border-white/10" />;
+  return c ? <SafeImg src={c.image} alt={c.name} width={size} height={size} className="rounded border border-white/20" /> : <div style={{ width: size, height: size }} className="rounded bg-white/10 border border-white/10" />;
 }
 
 function StatBox({ label, value }: { label: string; value: string | number }) {
@@ -293,7 +294,9 @@ export default function HistoryApp() {
   };
   const importBackup = async (file: File | undefined) => {
     if (!file) return;
-    const parsed = parseBackup(await file.text());
+    let text = '';
+    try { text = await file.text(); } catch { setBackupMsg({ ok: false, text: t('hist.backup.err.invalid-json') }); return; }
+    const parsed = parseBackup(text);
     if (parsed.ok === false) { setBackupMsg({ ok: false, text: t(`hist.backup.err.${parsed.error}` as TranslationKey) }); return; }
     const r = applyBackup({ history: loadHistory(), notes: loadNotes() }, { history: parsed.history, notes: parsed.notes });
     saveHistory(r.history); saveNotes(r.notes); setEntries(demo ? r.history : loadHistory());
@@ -312,11 +315,13 @@ export default function HistoryApp() {
   const targets = useMemo(() => (workspace ? rosterTargets(workspace) : []), [workspace]);
   const rosterNames = useMemo(() => new Map(targets.map((x) => [x.puuid, x.name])), [targets]);
   const [analysis, setAnalysis] = useState<Record<string, string>>({});
+  const mountedRef = useRef(true);
   useEffect(() => {
-    if (demo) return;
+    mountedRef.current = true;
+    if (demo) return () => { mountedRef.current = false; };
     window.addEventListener('storage', reload);
     const id = setInterval(reload, 5000);
-    return () => { window.removeEventListener('storage', reload); clearInterval(id); };
+    return () => { mountedRef.current = false; window.removeEventListener('storage', reload); clearInterval(id); };
   }, [demo]);
   const players = useMemo(() => {
     const ids = new Map<string, string>();
@@ -335,10 +340,12 @@ export default function HistoryApp() {
     setAnalysis((a) => ({ ...a, [k]: 'loading' }));
     try {
       const done = await analyzeOne(e.matchId, tg, (id, puuid, region) => fetchMatchAnalysis(id, puuid, region));
-      recordEntries([done]); reload();
+      recordEntries([done]);
+      if (!mountedRef.current) return;
+      reload();
       setAnalysis((a) => { const n = { ...a }; delete n[k]; return n; });
     } catch (err) {
-      setAnalysis((a) => ({ ...a, [k]: err instanceof Error ? err.message : 'error' }));
+      if (mountedRef.current) setAnalysis((a) => ({ ...a, [k]: err instanceof Error ? err.message : 'error' }));
     }
   };
   const goBack = () => {
