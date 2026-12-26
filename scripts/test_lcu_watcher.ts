@@ -52,6 +52,19 @@ const DEAD = { ok: false as const, status: 0 };
     await sleep(3700); w.stop();
     assert.equal(statuses[0], 'CLIENT_CLOSED'); assert.ok(statuses.includes('CHAMP_SELECT')); ok('LoL abre después que la app: la detecta sola');
   }
+
+  {
+    let discoverCalls = 0;
+    const statuses: LcuStatus[] = [];
+    const w = watchChampSelect((st) => statuses.push(st), () => {}, 10, undefined, undefined, undefined, {
+      discover: async () => { discoverCalls++; return C1; },
+      get: async () => ({ ok: false, status: 500 }) as never,
+    });
+    await sleep(160); w.stop();
+    assert.equal(statuses.at(-1), 'CLIENT_CLOSED');
+    assert.ok(discoverCalls <= 3, `esperado backoff tras 500 repetidos (no spam), discoverCalls=${discoverCalls}`);
+    ok('fallos 500 repetidos aplican backoff y no saturan discovery');
+  }
   console.log(`\n${n} pruebas del sondeo del cliente OK`);
   process.exit(0);
 })();

@@ -142,4 +142,19 @@ for (const st of steps) {
   }
 }
 
-console.log(`test_overlay_12step_draft: 12/12 steps passed (scarceChipsObserved=${scarceChecked}, patch=${summary?.newestPatch ?? 'n/a'}).`);
+// Reconexión a mitad del draft (sesión null -> vuelta al paso 8) mantiene clave y top-5 idénticos
+{
+  const step8 = steps[7].session;
+  const before = mapLcuSession(step8, keyMap);
+  const dropped = mapLcuSession(null);
+  assert.equal(dropped.phase, 'UNKNOWN');
+  assert.equal(companionDraftCacheKey(null), 'empty');
+  assert.notEqual(companionDraftCacheKey(dropped), companionDraftCacheKey(before));
+  const after = mapLcuSession(step8, keyMap);
+  assert.equal(companionDraftCacheKey(before), companionDraftCacheKey(after));
+  const rBefore = getBuilderRecommendationsDeterministic(before.draft, before.myRole ?? 'MID', OFFICIAL_173_CHAMPIONS, undefined, before.mySide, { maxPickRecs: 6 }).recommendations.slice(0, 5).map((r) => r.championId);
+  const rAfter = getBuilderRecommendationsDeterministic(after.draft, after.myRole ?? 'MID', OFFICIAL_173_CHAMPIONS, undefined, after.mySide, { maxPickRecs: 6 }).recommendations.slice(0, 5).map((r) => r.championId);
+  assert.deepEqual(rBefore, rAfter, 'reconexión a mitad de draft debe restaurar el mismo top-5');
+}
+
+console.log(`test_overlay_12step_draft: 12/12 steps + mid-draft reconnect passed (scarceChipsObserved=${scarceChecked}, patch=${summary?.newestPatch ?? 'n/a'}).`);

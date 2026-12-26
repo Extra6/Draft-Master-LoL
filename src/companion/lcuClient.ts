@@ -344,6 +344,7 @@ export function watchChampSelect(
   let lastRaw = '';
   let lastDiscovery = 0;
   let discoveryFailures = 0;
+  let consecutiveGetFailures = 0;
   let lastProfile = 0;
   let profileBusy = false;
   let lastGameRaw = '';
@@ -439,6 +440,8 @@ export function watchChampSelect(
       const r = await io.get<LcuSession>(creds, '/lol-champ-select/v1/session');
       if (stopped || gen !== connectionGen) return;
       if (r.ok) {
+        consecutiveGetFailures = 0;
+        discoveryFailures = 0;
         if (!isValidLcuSessionPayload(r.data)) {
           clearVolatileState();
           setStatus('DEGRADED_LCU');
@@ -450,6 +453,8 @@ export function watchChampSelect(
         const raw = JSON.stringify(r.data);
         if (raw !== lastRaw) { lastRaw = raw; onSession(r.data); }
       } else if (r.status === 404) {
+        consecutiveGetFailures = 0;
+        discoveryFailures = 0;
         setStatus('IN_CLIENT');
         // Detectar cambio de cuenta sin reinicio del cliente solo cuando el consumidor escucha perfil.
         if (onProfile && lastPuuid && Date.now() - lastAccountCheck > 5000) {
@@ -494,9 +499,16 @@ export function watchChampSelect(
         }
         if (lastRaw) { lastRaw = ''; onSession(null); }
       } else {
-        // Cliente cerrado/reiniciado o token vencido: se limpia el estado de la conexión anterior y se vuelve a descubrir.
+        // Cliente cerrado/reiniciado o token vencido: se limpia el estado anterior y se vuelve a descubrir.
+        // El primer fallo reintenta enseguida (reconexión rápida); fallos consecutivos aplican backoff para no saturar PowerShell/LCU.
+        consecutiveGetFailures++;
         creds = null;
-        lastDiscovery = 0;
+        if (consecutiveGetFailures === 1) {
+          lastDiscovery = 0;
+        } else {
+          lastDiscovery = Date.now();
+          discoveryFailures++;
+        }
         resetConnectionState();
         setStatus('CLIENT_CLOSED');
       }

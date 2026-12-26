@@ -323,6 +323,96 @@ function run(): void {
     assert.ok(partialMs < 400, `PICK parcial superó 400 ms (objetivo 150 ms; margen para CI lento): ${partialMs.toFixed(1)} ms`);
   });
 
+  check('ARAM: sin roles asignados, solo FINALIZATION y reroll actualiza campeón sin errores', () => {
+    const aram1: LcuSession = {
+      localPlayerCellId: 1,
+      timer: { phase: 'FINALIZATION', adjustedTimeLeftInPhase: 30000 },
+      myTeam: [
+        { cellId: 0, championId: 86, assignedPosition: '', team: 1 },
+        { cellId: 1, championId: 103, assignedPosition: '', team: 1 },
+        { cellId: 2, championId: 222, assignedPosition: '', team: 1 },
+        { cellId: 3, championId: 117, assignedPosition: '', team: 1 },
+        { cellId: 4, championId: 412, assignedPosition: '', team: 1 },
+      ],
+      theirTeam: [],
+      bans: { myTeamBans: [], theirTeamBans: [] },
+      actions: [],
+    };
+    const st1 = mapLcuSession(aram1);
+    assert.equal(st1.myRole, null);
+    assert.equal(st1.myTurn, null);
+    assert.equal(st1.phase, 'FINALIZATION');
+    assert.equal(st1.draft.bluePicks.filter((s) => s.championId).length, 5);
+    const st2 = mapLcuSession({
+      ...aram1,
+      myTeam: aram1.myTeam!.map((p) => (p.cellId === 1 ? { ...p, championId: 61 } : p)),
+    });
+    assert.equal(st2.allies.find((a) => a.isMe)?.championId, 'Orianna');
+    assert.notEqual(companionDraftCacheKey(st1), companionDraftCacheKey(st2));
+  });
+
+  check('Arena: equipos no estándar (>5 rivales, team>2, sin roles) nunca desbordan slots ni lanzan errores', () => {
+    const arena: LcuSession = {
+      localPlayerCellId: 10,
+      timer: { phase: 'BAN_PICK', adjustedTimeLeftInPhase: 18000 },
+      myTeam: [
+        { cellId: 10, championId: 86, assignedPosition: '', team: 3 },
+        { cellId: 11, championId: 103, assignedPosition: '', team: 3 },
+      ],
+      theirTeam: [
+        { cellId: 20, championId: 122, assignedPosition: '', team: 4 },
+        { cellId: 21, championId: 238, assignedPosition: '', team: 4 },
+        { cellId: 22, championId: 157, assignedPosition: '', team: 5 },
+        { cellId: 23, championId: 54, assignedPosition: '', team: 5 },
+        { cellId: 24, championId: 64, assignedPosition: '', team: 6 },
+        { cellId: 25, championId: 234, assignedPosition: '', team: 6 },
+      ],
+      actions: [[{ actorCellId: 10, championId: 51, completed: true, isAllyAction: true, type: 'ban' }]],
+    };
+    const st = mapLcuSession(arena);
+    assert.equal(st.mySide, 'BLUE');
+    assert.equal(st.myRole, null);
+    assert.equal(st.draft.bluePicks.length, 5);
+    assert.equal(st.draft.redPicks.length, 5);
+    assert.equal(st.draft.blueBans.includes('Caitlyn'), true);
+    assert.equal(st.inferredEnemyRoles?.length, 5, 'inferredEnemyRoles acotado a 5 roles');
+  });
+
+  check('Bans cambiantes e intercambio de picks (trade) entre aliados actualizan clave y slots', () => {
+    const base = mapLcuSession({
+      localPlayerCellId: 0,
+      timer: { phase: 'BAN_PICK' },
+      myTeam: [
+        { cellId: 0, championId: 86, assignedPosition: 'top', team: 1 },
+        { cellId: 1, championId: 64, assignedPosition: 'jungle', team: 1 },
+      ],
+      theirTeam: [],
+      bans: { myTeamBans: [238], theirTeamBans: [] },
+      actions: [[{ actorCellId: 0, championId: 238, completed: true, isAllyAction: true, type: 'ban' }]],
+    });
+    const traded = mapLcuSession({
+      localPlayerCellId: 0,
+      timer: { phase: 'BAN_PICK' },
+      myTeam: [
+        { cellId: 0, championId: 64, assignedPosition: 'top', team: 1 },
+        { cellId: 1, championId: 86, assignedPosition: 'jungle', team: 1 },
+      ],
+      theirTeam: [],
+      bans: { myTeamBans: [238, 157], theirTeamBans: [51] },
+      actions: [
+        [{ actorCellId: 0, championId: 238, completed: true, isAllyAction: true, type: 'ban' }],
+        [{ actorCellId: 1, championId: 157, completed: true, isAllyAction: true, type: 'ban' }],
+        [{ actorCellId: 5, championId: 51, completed: true, isAllyAction: false, type: 'ban' }],
+      ],
+    });
+    assert.equal(base.draft.bluePicks[0].championId, 'Garen');
+    assert.equal(traded.draft.bluePicks[0].championId, 'LeeSin');
+    assert.equal(traded.draft.bluePicks[1].championId, 'Garen');
+    assert.deepEqual(traded.draft.blueBans, ['Zed', 'Yasuo']);
+    assert.deepEqual(traded.draft.redBans, ['Caitlyn']);
+    assert.notEqual(companionDraftCacheKey(base), companionDraftCacheKey(traded));
+  });
+
   console.log(`\ntest_live_overlay_scenarios: ${passed}/${passed} checks passed.`);
 }
 

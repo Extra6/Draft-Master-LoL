@@ -278,7 +278,7 @@ export const RecList = memo(function RecList({ testid, title, recs, champ, perso
           return (
             <li key={r.championId} data-testid="overlay-rec" className={`relative overflow-hidden rounded border ${i === 0 ? 'border-lo-gold/60 bg-lo-gold/10' : 'border-white/10 bg-white/5'}`}>
               {cfg.showScores && <span aria-hidden className="absolute left-0 bottom-0 h-0.5 bg-lo-gold/50" style={{ width: `${Math.max(4, Math.min(100, top > 0 ? (score / top) * 100 : 0))}%` }} />}
-              <button type="button" data-testid="overlay-rec-toggle" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : r.championId)} className="w-full flex items-center gap-2 px-1.5 py-1 text-left">
+              <button type="button" data-testid="overlay-rec-toggle" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : r.championId)} className="w-full flex items-center gap-2 px-1.5 py-1 text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-lo-gold rounded">
                 <span className="text-lo-gold font-bold w-3 text-center">{i + 1}</span>
                 <ChampIcon champ={c} size={30} />
                 <div className="min-w-0 flex-1">
@@ -397,13 +397,10 @@ export const RecList = memo(function RecList({ testid, title, recs, champ, perso
   );
 });
 
-function Toggle({ label, value, onChange, id }: { label: string; value: boolean; onChange: (v: boolean) => void; id: string }) {
-  return <label className="flex items-center justify-between gap-2 text-[11px]"><span>{label}</span><input data-testid={id} type="checkbox" checked={value} onChange={(e) => onChange(e.target.checked)} /></label>;
-}
 function Slider({ label, value, min, max, step = 1, fmt, onChange, id }: { label: string; value: number; min: number; max: number; step?: number; fmt?: (v: number) => string; onChange: (v: number) => void; id: string }) {
   return (
     <label className="block text-[11px]"><div className="flex justify-between"><span>{label}</span><span className="text-lo-gold tabular-nums">{fmt ? fmt(value) : value}</span></div>
-      <input data-testid={id} type="range" className="w-full accent-amber-400" min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} /></label>
+      <input data-testid={id} type="range" className="w-full accent-amber-400 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-lo-gold" min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} /></label>
   );
 }
 
@@ -427,16 +424,14 @@ function SettingsPanel({ cfg, set, profile, update, getDiagnostic }: { cfg: Over
   const PRESETS: [string, number][] = [['off', 0], ['low', 0.5], ['normal', 1], ['high', 1.5], ['max', 2]];
   return (
     <div data-testid="overlay-settings" className="rounded border border-lo-gold/30 bg-white/5 p-2 space-y-2">
-      <Slider id="set-picks" label={t('ovl.set.picks')} value={cfg.picks} min={3} max={20} onChange={(v) => set({ picks: v })} />
-      <Slider id="set-bans" label={t('ovl.set.bans')} value={cfg.bans} min={3} max={12} onChange={(v) => set({ bans: v })} />
       <Slider id="set-mastery" label={t('ovl.set.mastery')} value={cfg.masteryWeight} min={0} max={2} step={0.25} fmt={(v) => (v === 0 ? t('ovl.set.masteryOff') : `×${v}`)} onChange={(v) => set({ masteryWeight: v })} />
       <div className="flex gap-1" role="group" aria-label={t('ovl.set.mastery')}>
         {PRESETS.map(([k, v]) => (
           <button key={k} type="button" data-testid={`set-mastery-${k}`} aria-pressed={cfg.masteryWeight === v} onClick={() => set({ masteryWeight: v })}
-            className={`flex-1 px-1 py-0.5 rounded border text-[10px] ${cfg.masteryWeight === v ? 'border-lo-gold text-lo-gold bg-lo-gold/10' : 'border-white/15 text-lo-silver hover:text-white'}`}>{t(`ovl.set.mastery.${k}` as TranslationKey)}</button>
+            className={`flex-1 px-1 py-0.5 rounded border text-[10px] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-lo-gold ${cfg.masteryWeight === v ? 'border-lo-gold text-lo-gold bg-lo-gold/10' : 'border-white/15 text-lo-silver hover:text-white'}`}>{t(`ovl.set.mastery.${k}` as TranslationKey)}</button>
         ))}
       </div>
-      <div data-testid="set-mastery-preview" className="text-[9px] text-lo-silver/70 -mt-1">
+      <div data-testid="set-mastery-preview" className="text-[10px] text-lo-silver/80 -mt-1">
         {hasProfile && prev.best
           ? (cfg.masteryWeight === 0 ? t('ovl.set.masteryOffNote') : t('ovl.set.masteryPreview', { best: sign(prev.best.bonus), none: sign(prev.unknown) }))
           : t('ovl.set.masteryNoData')}
@@ -455,7 +450,7 @@ function SettingsPanel({ cfg, set, profile, update, getDiagnostic }: { cfg: Over
                   const next = e.target.value;
                   bridge?.setShortcut?.(f.id, next).then((s) => { if (s) setShortcuts(s); }).catch(() => {});
                 }}
-                className="bg-black/60 border border-amber-300/30 rounded px-1 text-[10px] text-amber-100"
+                className="bg-black/60 border border-amber-300/30 rounded px-1 text-[10px] text-amber-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-lo-gold"
                 aria-label={t('ovl.set.shortcut.change')}
               >
                 {(shortcuts.alternatives[f.id] ?? [f.accelerator]).map((alt) => (
@@ -466,17 +461,11 @@ function SettingsPanel({ cfg, set, profile, update, getDiagnostic }: { cfg: Over
           ))}
         </div>
       )}
-      <div className="text-[9px] text-lo-silver/70" data-testid="set-keys">{t('ovl.set.keys')}</div>
-      <Toggle id="set-compact" label={t('ovl.set.compact')} value={cfg.compact} onChange={(v) => set({ compact: v })} />
-      <Toggle id="set-scores" label={t('ovl.set.scores')} value={cfg.showScores} onChange={(v) => set({ showScores: v })} />
-      <Toggle id="set-reasons" label={t('ovl.set.reasons')} value={cfg.showReasons} onChange={(v) => set({ showReasons: v })} />
-      <Toggle id="set-banned" label={t('ovl.set.banned')} value={cfg.showBanned} onChange={(v) => set({ showBanned: v })} />
-      {(getDesktopBridge() || new URLSearchParams(window.location.search).get('importdemo') === '1') && <Toggle id="set-auto-import" label={t('ovl.set.autoImport')} value={cfg.autoImport} onChange={(v) => set({ autoImport: v })} />}
-      <Toggle id="set-streak" label={t('ovl.set.streak')} value={cfg.streakAlert} onChange={(v) => set({ streakAlert: v })} />
-      <Slider id="set-scale" label={t('ovl.set.scale')} value={cfg.scale} min={85} max={140} step={5} fmt={(v) => `${v}%`} onChange={(v) => set({ scale: v })} />
-      <button type="button" data-testid="set-diagnostic" onClick={() => void copyDiagnostic()} className="text-[10px] text-lo-silver hover:text-lo-gold underline text-left">{t('ovl.set.diag')}</button>
-      {diagMsg && <div role="status" data-testid="set-diagnostic-msg" className="text-[9px] text-lo-silver/80">{diagMsg}</div>}
-      <button type="button" data-testid="set-reset" onClick={() => set({ ...DEFAULT_OVERLAY_SETTINGS })} className="text-[10px] text-lo-silver hover:text-lo-gold underline">{t('ovl.set.reset')}</button>
+      <div className="flex flex-col items-start gap-1">
+        <button type="button" data-testid="set-diagnostic" onClick={() => void copyDiagnostic()} className="text-[10px] text-lo-silver hover:text-lo-gold underline text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-lo-gold rounded">{t('ovl.set.diag')}</button>
+        {diagMsg && <div role="status" data-testid="set-diagnostic-msg" className="text-[10px] text-lo-silver/85">{diagMsg}</div>}
+        <button type="button" data-testid="set-reset" onClick={() => set({ ...DEFAULT_OVERLAY_SETTINGS })} className="text-[10px] text-lo-silver hover:text-lo-gold underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-lo-gold rounded">{t('ovl.set.reset')}</button>
+      </div>
     </div>
   );
 }
@@ -505,6 +494,8 @@ export default function OverlayApp() {
   useRosterHistorySync(!demo, () => setHistoryVersion((v) => v + 1));
   const [clickThrough, setClickThrough] = useState(false);
   const [cfg, setCfg] = useState<OverlaySettings>(() => loadOverlaySettings());
+  const [compact, setCompact] = useState(false);
+  const effectiveCfg = useMemo<OverlaySettings>(() => ({ ...cfg, compact }), [cfg, compact]);
   const [showSettings, setShowSettings] = useState(false);
   const setSettings = useCallback((p: Partial<OverlaySettings>) => setCfg((prev) => { const n = { ...prev, ...p }; saveOverlaySettings(n); return n; }), []);
   const receivedAt = useRef(Date.now());
@@ -771,10 +762,10 @@ export default function OverlayApp() {
       recentErrors,
     };
   }, [bridge, update.installedVersion, update.info, status, gamePatch, cfg]);
-  const me = state?.allies.find((a) => a.isMe);
+  const me = useMemo(() => state?.allies.find((a) => a.isMe), [state]);
   const buildChamp = me?.championId ?? null;
-  const allyIds = state ? state.allies.filter((a) => !a.isMe && a.championId).map((a) => a.championId as string) : [];
-  const draftDone = !!state && !!buildChamp && !!state.myRole && (state.phase === 'FINALIZATION' || (state.enemyPickCount >= 5 && state.allies.every((a) => a.championId)));
+  const allyIds = useMemo(() => (state ? state.allies.filter((a) => !a.isMe && a.championId).map((a) => a.championId as string) : []), [state]);
+  const draftDone = useMemo(() => !!state && !!buildChamp && !!state.myRole && (state.phase === 'FINALIZATION' || (state.enemyPickCount >= 5 && state.allies.every((a) => a.championId))), [state, buildChamp]);
   // Con el draft cerrado se muestran primero los cruces (tu equipo vs el rival); la build pasa a ser lo principal cuando empieza la partida.
   const showBuild = !!buildChamp && !!state?.myRole && tab === 'build';
   const showVs = !showBuild && !!state && (tab === 'vs' || (tab === 'auto' && draftDone));
@@ -815,16 +806,17 @@ export default function OverlayApp() {
   const turnText = !state ? '' : state.myTurn === 'PICK' ? t('overlay.turn.pick') : state.myTurn === 'BAN' ? t('overlay.turn.ban') : t('overlay.turn.wait');
   const myPicks = state ? state.draft[state.mySide === 'BLUE' ? 'bluePicks' : 'redPicks'] : [];
 
-  const bansEl = state && !game && cfg.showBanned && (state.draft.blueBans.length + state.draft.redBans.length > 0) ? (() => {
+  const bansEl = useMemo(() => {
+    if (!state || game || !cfg.showBanned || state.draft.blueBans.length + state.draft.redBans.length === 0) return null;
     const mine = state.mySide === 'BLUE' ? state.draft.blueBans : state.draft.redBans;
     const theirs = state.mySide === 'BLUE' ? state.draft.redBans : state.draft.blueBans;
     const group = (ids: string[], label: string, id: string, cls = '') => (
-      <div className={`flex items-center gap-1 min-w-0 ${cls}`} data-testid={id}><span className="text-[9px] uppercase text-lo-silver/70 shrink-0">{label}</span>
+      <div className={`flex items-center gap-1 min-w-0 ${cls}`} data-testid={id}><span className="text-[9px] uppercase text-lo-silver/80 shrink-0">{label}</span>
         <div className="flex flex-wrap gap-0.5">{ids.filter(Boolean).map((b, i) => <span key={`${b}${i}`} title={champ(b)?.name ?? b}><ChampIcon champ={champ(b)} size={22} dim /></span>)}</div></div>);
     // Panel ancho: los bans van a los costados de la fila de equipos (ahorra una fila entera de alto).
     if (wide) return <div data-testid="overlay-banned">{group(mine, t('ovl.banned.mine'), 'overlay-banned-mine', 'absolute left-0 top-7')}{group(theirs, t('ovl.banned.theirs'), 'overlay-banned-theirs', 'absolute right-0 top-0')}</div>;
     return <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1" data-testid="overlay-banned">{group(mine, t('ovl.banned.mine'), 'overlay-banned-mine')}{group(theirs, t('ovl.banned.theirs'), 'overlay-banned-theirs')}</div>;
-  })() : null;
+  }, [state, game, cfg.showBanned, wide, champ, t]);
 
   return (
     <main data-testid="overlay-root" className="w-full h-full min-h-screen text-[12px] text-lo-beige select-none bg-[#08101a]" style={{ zoom: cfg.scale / 100 } as CSSProperties}>
@@ -837,17 +829,17 @@ export default function OverlayApp() {
           </div>
           <div className="flex gap-1" style={{ WebkitAppRegion: 'no-drag' } as CSSProperties}>
             {bridge?.openHistory && (
-              <button type="button" data-testid="overlay-history" onClick={() => bridge.openHistory?.()} className="px-2 py-0.5 rounded border border-white/15 text-[10px] hover:text-lo-gold">{t('overlay.history')}</button>
+              <button type="button" data-testid="overlay-history" onClick={() => bridge.openHistory?.()} className="px-2 py-0.5 rounded border border-white/15 text-[10px] hover:text-lo-gold focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-lo-gold">{t('overlay.history')}</button>
             )}
-            {bridge?.setExpanded && <button type="button" data-testid="overlay-expand" aria-label={wide ? t('ovl.dash.shrink') : t('ovl.dash.expand')} title={wide ? t('ovl.dash.shrink') : t('ovl.dash.expand')} onClick={() => bridge.setExpanded?.(!wide)} className="px-2 py-0.5 rounded border border-white/15 text-[10px] hover:text-lo-gold">{wide ? '⤡' : '⤢'}</button>}
-            <button type="button" data-testid="overlay-compact-btn" aria-pressed={cfg.compact} aria-label={t('ovl.set.compact')} title={t('ovl.set.compact')} onClick={() => setSettings({ compact: !cfg.compact })} className={`px-2 py-0.5 rounded border text-[10px] ${cfg.compact ? 'border-lo-gold text-lo-gold' : 'border-white/15 hover:text-lo-gold'}`}>▦</button>
-            <button type="button" data-testid="overlay-settings-btn" aria-pressed={showSettings} onClick={() => setShowSettings((v) => !v)} className={`px-2 py-0.5 rounded border text-[10px] ${showSettings ? 'border-lo-gold text-lo-gold' : 'border-white/15 hover:text-lo-gold'}`}>⚙ {t('ovl.set.title')}</button>
+            {bridge?.setExpanded && <button type="button" data-testid="overlay-expand" aria-label={wide ? t('ovl.dash.shrink') : t('ovl.dash.expand')} title={wide ? t('ovl.dash.shrink') : t('ovl.dash.expand')} onClick={() => bridge.setExpanded?.(!wide)} className="px-2 py-0.5 rounded border border-white/15 text-[10px] hover:text-lo-gold focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-lo-gold">{wide ? '⤡' : '⤢'}</button>}
+            <button type="button" data-testid="overlay-compact-btn" aria-pressed={compact} aria-label={t('ovl.set.compact')} title={t('ovl.set.compact')} onClick={() => setCompact((v) => !v)} className={`px-2 py-0.5 rounded border text-[10px] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-lo-gold ${compact ? 'border-lo-gold text-lo-gold' : 'border-white/15 hover:text-lo-gold'}`}>▦</button>
+            <button type="button" data-testid="overlay-settings-btn" aria-pressed={showSettings} aria-label={t('ovl.set.title')} onClick={() => setShowSettings((v) => !v)} className={`px-2 py-0.5 rounded border text-[10px] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-lo-gold ${showSettings ? 'border-lo-gold text-lo-gold' : 'border-white/15 hover:text-lo-gold'}`}>⚙ {t('ovl.set.title')}</button>
             {bridge && (
               <>
-                <button type="button" data-testid="overlay-clickthrough" onClick={toggleClickThrough} className="px-2 py-0.5 rounded border border-white/15 text-[10px] hover:text-lo-gold">
+                <button type="button" data-testid="overlay-clickthrough" onClick={toggleClickThrough} className="px-2 py-0.5 rounded border border-white/15 text-[10px] hover:text-lo-gold focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-lo-gold">
                   {clickThrough ? t('overlay.interactive') : t('overlay.clickThrough')}
                 </button>
-                <button type="button" data-testid="overlay-hide" onClick={() => bridge.hide()} className="px-2 py-0.5 rounded border border-white/15 text-[10px] hover:text-lo-gold">{t('overlay.hide')}</button>
+                <button type="button" data-testid="overlay-hide" onClick={() => bridge.hide()} className="px-2 py-0.5 rounded border border-white/15 text-[10px] hover:text-lo-gold focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-lo-gold">{t('overlay.hide')}</button>
               </>
             )}
           </div>
@@ -881,7 +873,7 @@ export default function OverlayApp() {
               <div className="flex gap-1" role="tablist">
                 {(['lane', 'scout'] as const).map((k) => <button key={k} type="button" role="tab" data-testid={`overlay-tab-game-${k}`} aria-selected={gameTab === k} onClick={() => setGameTab(k)} className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${gameTab === k ? 'bg-lo-gold/30 text-white' : 'text-lo-silver'}`}>{t(k === 'lane' ? 'ovl.tab.lane' : 'ovl.tab.scout')}</button>)}
               </div>
-            ) : <span>{demo ? t('overlay.demo') : statusText}</span>}
+            ) : <span role="status" aria-live="polite">{demo ? t('overlay.demo') : statusText}</span>}
             {state && <TurnTimer timeLeftMs={state.timeLeftMs} receivedAt={receivedAt.current} />}
           </div>
           )}
@@ -939,7 +931,7 @@ export default function OverlayApp() {
           {state && !game && (
             <>
               <div className={wide ? 'relative' : 'space-y-2'}>
-              <div className={`font-bold text-sm ${state.myTurn ? 'text-lo-gold' : 'text-lo-silver'} ${wide ? 'absolute left-0 top-0' : ''}`} data-testid="overlay-turn">{turnText}</div>
+              <div role="status" aria-live="polite" className={`font-bold text-sm ${state.myTurn ? 'text-lo-gold' : 'text-lo-silver'} ${wide ? 'absolute left-0 top-0' : ''}`} data-testid="overlay-turn">{turnText}</div>
               <div className={`flex items-start gap-2 ${wide ? 'justify-center gap-8' : 'justify-between'}`} data-testid="overlay-teams">
                 <div className="flex gap-1" data-testid="overlay-allies">
                   {ROLE_ORDER.map((role, i) => {
@@ -982,8 +974,8 @@ export default function OverlayApp() {
               ) : (
                 <>
                   {ladderMeta === null && <OverlayEmptyNotice kind="noLadder" />}
-                  <RecList role={state.myRole} testid="overlay-picks" title={state.myRole ? t('ovl.picks', { role: ROLE_ES[state.myRole] }) : t('overlay.rec.noRole')} recs={state.myRole ? pickRecs : []} emptyText={!state.myRole ? t('overlay.rec.noRole') : basePickResult.failed ? t('ovl.data.error') : champsFailed && champions.length === 0 ? t('ovl.data.error') : undefined} champ={champ} personal={profile.hasData} hint={state.enemyPickCount < 5 ? t('ovl.pending', { n: 5 - state.enemyPickCount }) : ''} cfg={cfg} profile={profile} collapsed={cfg.collapsePicks} onToggle={toggleCollapsePicks} ladderByChamp={ladderByChamp} blindByChamp={blindByChamp} ladderNotice={ladderNotice} recommendMode={cfg.recommendMode} engineRanks={basePickResult.engineRanks} />
-                  {bansOpen && <RecList testid="overlay-bans-recs" title={t('ovl.bans')} recs={banRecs} emptyText={banRecResult.failed || (champsFailed && champions.length === 0) ? t('ovl.data.error') : undefined} champ={champ} personal={false} hint="" cfg={cfg} profile={profile} isBan collapsed={cfg.collapseBans} onToggle={toggleCollapseBans} />}
+                  <RecList role={state.myRole} testid="overlay-picks" title={state.myRole ? t('ovl.picks', { role: ROLE_ES[state.myRole] }) : t('overlay.rec.noRole')} recs={state.myRole ? pickRecs : []} emptyText={!state.myRole ? t('overlay.rec.noRole') : basePickResult.failed ? t('ovl.data.error') : champsFailed && champions.length === 0 ? t('ovl.data.error') : undefined} champ={champ} personal={profile.hasData} hint={state.enemyPickCount < 5 ? t('ovl.pending', { n: 5 - state.enemyPickCount }) : ''} cfg={effectiveCfg} profile={profile} collapsed={cfg.collapsePicks} onToggle={toggleCollapsePicks} ladderByChamp={ladderByChamp} blindByChamp={blindByChamp} ladderNotice={ladderNotice} recommendMode={cfg.recommendMode} engineRanks={basePickResult.engineRanks} />
+                  {bansOpen && <RecList testid="overlay-bans-recs" title={t('ovl.bans')} recs={banRecs} emptyText={banRecResult.failed || (champsFailed && champions.length === 0) ? t('ovl.data.error') : undefined} champ={champ} personal={false} hint="" cfg={effectiveCfg} profile={profile} isBan collapsed={cfg.collapseBans} onToggle={toggleCollapseBans} />}
                 </>
               )}
             </>

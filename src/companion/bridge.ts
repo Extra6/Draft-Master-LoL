@@ -30,7 +30,7 @@ export interface DraftmasterDesktopBridge {
   /** Cambia un atajo global a una de las combinaciones fijas permitidas. */
   setShortcut?: (id: ShortcutBridgeId, accelerator: string) => Promise<ShortcutBridgeState>;
   /** Estado de la auto-actualización (y versión instalada). Solo en versiones nuevas de la app de escritorio. */
-  onUpdate?: (cb: (info: { kind: 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'error' | 'offline' | 'unsupported'; version?: string; percent?: number; deferred?: boolean }, installedVersion?: string) => void) => () => void;
+  onUpdate?: (cb: (info: { kind: 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'error' | 'offline' | 'unsupported'; version?: string; percent?: number; deferred?: boolean; errorReason?: 'network' | 'corrupt' | 'other' }, installedVersion?: string) => void) => () => void;
   checkUpdate?: () => void;
   installUpdate?: () => void;
   openHistory?: () => void;

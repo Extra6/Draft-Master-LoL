@@ -2,7 +2,7 @@
  * Draftmaster Companion — proceso principal de Electron.
  * Lee el champ select del cliente de LoL (solo lectura) y lo muestra en un overlay siempre visible.
  */
-import { pickSavedBounds, shouldPersistBounds, showAction, type Bounds } from './windowState';
+import { clampBoundsToWorkArea, pickSavedBounds, shouldPersistBounds, showAction, type Bounds } from './windowState';
 import { app, BrowserWindow, Menu, Tray, globalShortcut, ipcMain, nativeImage, screen, shell, session, dialog } from 'electron';
 import http from 'node:http';
 import fs from 'node:fs';
@@ -128,7 +128,9 @@ let narrowBounds: Electron.Rectangle | null = null;
 function createOverlay(): BrowserWindow {
   const { workArea } = screen.getPrimaryDisplay();
   // Recuerda tamaño y posición de la ventana; solo se reutiliza si sigue visible en algún monitor.
-  const saved = pickSavedBounds(loadSettings().overlayBounds, screen.getAllDisplays().map((d) => d.workArea));
+  const areas = screen.getAllDisplays().map((d) => d.workArea);
+  const rawSaved = pickSavedBounds(loadSettings().overlayBounds, areas);
+  const saved = rawSaved ? clampBoundsToWorkArea(rawSaved, areas, 340, 360) : null;
   const win = new BrowserWindow({
     width: saved?.width ?? 480, height: saved?.height ?? Math.min(900, workArea.height - 60), minWidth: 340, minHeight: 360,
     x: saved?.x ?? workArea.x + workArea.width - 500, y: saved?.y ?? workArea.y + 40,
@@ -174,8 +176,11 @@ function setClickThrough(v: boolean) {
 
 /** Tamaño y posición recordados para las ventanas normales (principal e historial); maximizada se restaura maximizada. */
 function savedBoundsFor(key: 'appBounds' | 'historyBounds', def: { width: number; height: number }): Partial<Electron.BrowserWindowConstructorOptions> {
-  const b = pickSavedBounds(loadSettings()[key], screen.getAllDisplays().map((d) => d.workArea));
-  return b ? { x: b.x, y: b.y, width: b.width, height: b.height } : def;
+  const areas = screen.getAllDisplays().map((d) => d.workArea);
+  const raw = pickSavedBounds(loadSettings()[key], areas);
+  if (!raw) return def;
+  const b = clampBoundsToWorkArea(raw, areas, 800, 560);
+  return { x: b.x, y: b.y, width: b.width, height: b.height };
 }
 function trackBounds(win: BrowserWindow, key: 'appBounds' | 'historyBounds') {
   let timer: NodeJS.Timeout | undefined;
@@ -228,7 +233,7 @@ function updateLabel(): string {
     case 'downloading': return `Descargando actualización${v} (${updateState.percent ?? 0} %)`;
     case 'ready': return updateState.deferred ? `Actualización${v} lista (esperando fin de draft/partida)` : `Actualización${v} lista: reiniciar e instalar`;
     case 'offline': return 'Buscar actualizaciones (sin conexión)';
-    case 'error': return 'Buscar actualizaciones (falló la última)';
+    case 'error': return updateState.errorReason === 'corrupt' ? 'Buscar actualizaciones (descarga dañada)' : 'Buscar actualizaciones (falló la última)';
     case 'unsupported': return `Versión ${app.getVersion()} (modo desarrollo)`;
     default: return `Buscar actualizaciones (v${app.getVersion()})`;
   }
@@ -246,7 +251,6 @@ function buildTrayMenu() {
     { label: 'Iniciar con Windows', type: 'checkbox', checked: app.getLoginItemSettings().openAtLogin, click: (i) => app.setLoginItemSettings({ openAtLogin: i.checked }) },
     { type: 'separator' },
     { label: 'Historial de partidas', click: openHistoryWindow },
-    { label: 'Abrir Draftmaster', click: openAppWindow },
     { type: 'separator' },
     { label: updateLabel(), enabled: updateState.kind !== 'unsupported' && updateState.kind !== 'checking' && updateState.kind !== 'downloading' && updateState.kind !== 'available',
       click: () => { if (updateState.kind === 'ready') { if (isDraftOrGameActive()) { log('info', 'actualizador: reinicio pospuesto por draft/partida activa'); return; } quitting = true; autoUpdater.quitAndInstall(false, true); } else void updater?.check(); } },
@@ -271,6 +275,20 @@ if (!gotLock) { app.quit(); } else {
     port = await startStaticServer();
     webOrigin = await pickWebOrigin();
     overlay = createOverlay();
+    const reclampWindows = () => {
+      const areas = screen.getAllDisplays().map((d) => d.workArea);
+      const clampWin = (win: BrowserWindow | null, minW: number, minH: number) => {
+        if (!win || win.isDestroyed() || win.isMinimized() || win.isMaximized() || win.isFullScreen()) return;
+        const cur = win.getBounds();
+        const next = clampBoundsToWorkArea(cur, areas, minW, minH);
+        if (next.x !== cur.x || next.y !== cur.y || next.width !== cur.width || next.height !== cur.height) win.setBounds(next);
+      };
+      clampWin(overlay, 340, 360);
+      clampWin(appWindow, 800, 560);
+      clampWin(historyWindow, 800, 560);
+    };
+    screen.on('display-removed', reclampWindows);
+    screen.on('display-metrics-changed', reclampWindows);
 
     tray = new Tray(nativeImage.createFromPath(ICON_PATH).resize({ width: 16, height: 16 }));
     tray.setToolTip(`Draftmaster Companion v${app.getVersion()}`);

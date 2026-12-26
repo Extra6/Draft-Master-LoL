@@ -77,6 +77,7 @@ export function setupAutoUpdate(opts: {
   });
 
   const check = async () => {
+    if (state.kind === 'checking' || state.kind === 'available' || state.kind === 'downloading' || state.kind === 'ready') return state;
     try { await autoUpdater.checkForUpdates(); } catch (e) { apply({ type: 'error', message: e }); }
     return state;
   };

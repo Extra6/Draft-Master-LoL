@@ -635,19 +635,15 @@ try {
   step('26. Overlay simple: picks y bans recomendados; rival sin rol (solo Pick N)', ok26 && banCards >= 2 && enemyTitles.includes('Pick 3') && !enemyTitles.some((x) => /\b(TOP|JUNGLA|MID|ADC|SUPPORT)\b/.test(x)) && !/\b(TOP|JUNGLA|MID|ADC|SUPPORT)\b/.test(enemies) && /elegir/i.test(turn), JSON.stringify({ enemyTitles, banCards, turn }));
 } catch (e) { step('26. Overlay', false, e.message); }
 
-// Escenario 26c: overlay ampliado: más picks/bans, puntajes línea/comp, bans hechos y ajustes (maestría, cantidad)
+// Escenario 26c: overlay con ajustes simplificados (solo maestría, diagnóstico, actualización y restablecer; resto fijado de fábrica)
 try {
   await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/?overlay=1` });
   await waitFor(`document.querySelectorAll('[data-testid="overlay-rec"]').length >= 3`, 30000);
   const info = JSON.parse(await ev(`JSON.stringify({ picks: document.querySelectorAll('[data-testid="overlay-picks"] [data-testid="overlay-rec"]').length, bans: document.querySelectorAll('[data-testid="overlay-bans-recs"] [data-testid="overlay-rec"]').length, lane: document.querySelectorAll('[data-testid="overlay-score-lane"]').length, comp: document.querySelectorAll('[data-testid="overlay-score-comp"]').length, total: document.querySelectorAll('[data-testid="overlay-score-total"]').length, banned: document.querySelectorAll('[data-testid="overlay-banned"] img').length })`));
   await click(`document.querySelector('[data-testid="overlay-settings-btn"]')`);
   const hasPanel = await waitFor(`!!document.querySelector('[data-testid="overlay-settings"]')`, 3000);
-  await ev(`(() => { const i = document.querySelector('[data-testid="set-picks"]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, '4'); i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-  await new Promise((r) => setTimeout(r, 600));
-  const after = await ev(`document.querySelectorAll('[data-testid="overlay-picks"] [data-testid="overlay-rec"]').length`);
-  await click(`document.querySelector('[data-testid="set-scores"]')`);
-  const noScores = await ev(`document.querySelectorAll('[data-testid="overlay-score-total"]').length === 0`);
-  step('26c. Overlay ampliado: más picks/bans, puntajes y ajustes', info.picks >= 6 && info.bans >= 4 && info.lane >= 6 && info.comp >= 6 && info.total >= 10 && info.banned >= 2 && hasPanel && after === 4 && noScores, JSON.stringify({ info, after, noScores }));
+  const controls = JSON.parse(await ev(`JSON.stringify({ mastery: !!document.querySelector('[data-testid="set-mastery"]'), diag: !!document.querySelector('[data-testid="set-diagnostic"]'), reset: !!document.querySelector('[data-testid="set-reset"]'), picks: !!document.querySelector('[data-testid="set-picks"]'), scores: !!document.querySelector('[data-testid="set-scores"]') })`));
+  step('26c. Overlay ampliado: defaults de fábrica y ajustes simplificados', info.picks >= 6 && info.bans >= 4 && info.lane >= 6 && info.comp >= 6 && info.total >= 10 && info.banned >= 2 && hasPanel && controls.mastery && controls.diag && controls.reset && !controls.picks && !controls.scores, JSON.stringify({ info, controls }));
 } catch (e) { step('26c. Overlay ampliado', false, e.message); }
 
 // Escenario 26d: filas expandibles con el razonamiento, vista compacta y secciones plegables

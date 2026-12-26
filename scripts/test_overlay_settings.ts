@@ -5,18 +5,57 @@ import { DEFAULT_OVERLAY_SETTINGS as D, normalizeOverlaySettings as norm } from 
 assert.deepEqual(norm(null), D);
 assert.deepEqual(norm('x'), D);
 assert.deepEqual(norm({}), D);
-// Límites: picks 3–20, bans 3–12, maestría 0–2, opacidad y escala acotadas
-const hi = norm({ picks: 999, bans: 999, masteryWeight: 99, scale: 999, opacity: 999 });
-assert.equal(hi.picks, 20); assert.equal(hi.bans, 12); assert.equal(hi.masteryWeight, 2); assert.equal(hi.scale, 140);
-const lo = norm({ picks: -5, bans: 0, masteryWeight: -1, scale: 1, opacity: -3 });
-assert.equal(lo.picks, 3); assert.equal(lo.bans, 3); assert.equal(lo.masteryWeight, 0); assert.equal(lo.scale, 85);
-assert.ok(lo.opacity >= 0 && hi.opacity <= 100);
-// Tipos inválidos no rompen: NaN, strings, orden desconocido
-const bad = norm({ picks: 'a', bans: NaN, masteryWeight: undefined, sort: 'otro', compact: 'si' });
-assert.equal(bad.picks, D.picks); assert.equal(bad.bans, D.bans); assert.equal(bad.sort, D.sort); assert.equal(bad.compact, D.compact);
-// Valores válidos se conservan
-const ok = norm({ picks: 12, compact: true, collapseBans: true, showReasons: false });
-assert.equal(ok.picks, 12); assert.equal(norm({ sort: 'lane' }).sort, 'total'); assert.equal(ok.compact, true); assert.equal(ok.collapseBans, true); assert.equal(ok.showReasons, false);
+
+// Límites de maestría (único ajuste del modelo configurable)
+assert.equal(norm({ masteryWeight: 99 }).masteryWeight, 2);
+assert.equal(norm({ masteryWeight: -1 }).masteryWeight, 0);
+assert.equal(norm({ masteryWeight: 1.5 }).masteryWeight, 1.5);
+assert.equal(norm({ masteryWeight: NaN }).masteryWeight, D.masteryWeight);
+
+// Ajustes retirados de la UI quedan fijados a sus valores de fábrica (ignora valores viejos guardados)
+const legacy = norm({
+  picks: 12,
+  bans: 10,
+  sort: 'lane',
+  showScores: false,
+  showReasons: false,
+  showBanned: false,
+  hideUnknown: true,
+  opacity: 45,
+  scale: 135,
+  compact: true,
+  autoImport: true,
+  streakAlert: false,
+  showWinProbRange: true,
+  recommendMode: 'winrate',
+  collapseBans: true,
+  collapsePicks: true,
+  masteryWeight: 0.5,
+});
+assert.equal(legacy.picks, D.picks);
+assert.equal(legacy.bans, D.bans);
+assert.equal(legacy.sort, 'total');
+assert.equal(legacy.showScores, D.showScores);
+assert.equal(legacy.showReasons, D.showReasons);
+assert.equal(legacy.showBanned, D.showBanned);
+assert.equal(legacy.hideUnknown, false);
+assert.equal(legacy.opacity, D.opacity);
+assert.equal(legacy.scale, D.scale);
+assert.equal(legacy.compact, false);
+assert.equal(legacy.autoImport, D.autoImport);
+assert.equal(legacy.streakAlert, D.streakAlert);
+assert.equal(legacy.showWinProbRange, false);
+assert.equal(legacy.recommendMode, D.recommendMode);
+
+// Valores válidos que siguen persistiendo
+assert.equal(legacy.masteryWeight, 0.5);
+assert.equal(legacy.collapseBans, true);
+assert.equal(legacy.collapsePicks, true);
+
+// Tipos inválidos no rompen
+const bad = norm({ picks: 'a', bans: NaN, masteryWeight: undefined, sort: 'otro', compact: 'si', collapseBans: 'no' });
+assert.deepEqual(bad, D);
+
 // Idempotencia
-assert.deepEqual(norm(ok), ok);
-console.log('PASS  overlay settings (límites, tipos inválidos, idempotencia)');
+assert.deepEqual(norm(legacy), legacy);
+console.log('PASS  overlay settings (solo maestría y plegados configurables; ajustes viejos ignorados; idempotencia)');

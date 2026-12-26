@@ -26,3 +26,22 @@ export function showAction(minimized: boolean, automatic: boolean): 'skip' | 're
   if (!minimized) return 'show';
   return automatic ? 'skip' : 'restore';
 }
+
+/** Ajusta tamaño y posición de una ventana al área útil de su monitor (p. ej. tras cambiar el escalado DPI o desconectar un monitor). */
+export function clampBoundsToWorkArea(bounds: Bounds, workAreas: WorkArea[], minWidth = MIN_WIDTH, minHeight = MIN_HEIGHT): Bounds {
+  if (!workAreas.length) return bounds;
+  const cx = bounds.x + bounds.width / 2;
+  const cy = bounds.y + bounds.height / 2;
+  const target =
+    workAreas.find((d) => cx >= d.x && cx < d.x + d.width && cy >= d.y && cy < d.y + d.height) ??
+    workAreas.find((d) => bounds.x + 80 < d.x + d.width && bounds.x + bounds.width - 80 > d.x && bounds.y >= d.y - 10 && bounds.y + 60 < d.y + d.height) ??
+    workAreas[0];
+  const width = Math.max(Math.min(minWidth, target.width), Math.min(bounds.width, target.width));
+  const height = Math.max(Math.min(minHeight, target.height), Math.min(bounds.height, target.height));
+  const maxX = target.x + Math.max(0, target.width - width);
+  const maxY = target.y + Math.max(0, target.height - height);
+  const x = Math.min(Math.max(bounds.x, target.x), maxX);
+  const y = Math.min(Math.max(bounds.y, target.y), maxY);
+  return { x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height) };
+}
+

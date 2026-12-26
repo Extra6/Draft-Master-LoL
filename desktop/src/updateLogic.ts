@@ -1,10 +1,12 @@
 /** Máquina de estados pura del actualizador (sin Electron), para poder probarla. */
 export type UpdateKind = 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'error' | 'offline' | 'unsupported';
+export type UpdateErrorReason = 'network' | 'corrupt' | 'other';
 export interface UpdateState {
   kind: UpdateKind;
   version?: string;
   percent?: number;
   message?: string;
+  errorReason?: UpdateErrorReason;
   retryAttempt?: number;
   /** True cuando la descarga terminó durante un draft o partida y se pospuso el reinicio. */
   deferred?: boolean;
@@ -19,6 +21,7 @@ export type UpdateEvent =
   | { type: 'error'; message: unknown };
 
 const OFFLINE_RE = /\b(ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|ERR_INTERNET_DISCONNECTED|ERR_NETWORK_CHANGED|ERR_NAME_NOT_RESOLVED|network|offline|timed?\s*out)\b/i;
+const CORRUPT_RE = /\b(checksum|sha512|sha256|corrupt(?:ed)?|invalid\s+signature|integrity|mismatch|digest)\b/i;
 
 /** Backoff exponencial acotado para reintentos tras error o falta de conexión. */
 export function nextRetryDelayMs(attempt: number): number {
@@ -61,7 +64,9 @@ export function nextUpdateState(state: UpdateState, ev: UpdateEvent): UpdateStat
         .replace(/\s+/g, ' ')
         .slice(0, 200);
       const retryAttempt = (state.retryAttempt ?? 0) + 1;
-      return { kind: OFFLINE_RE.test(m) ? 'offline' : 'error', message: m, retryAttempt };
+      const isOffline = OFFLINE_RE.test(m);
+      const errorReason: UpdateErrorReason = isOffline ? 'network' : CORRUPT_RE.test(m) ? 'corrupt' : 'other';
+      return { kind: isOffline ? 'offline' : 'error', message: m, errorReason, retryAttempt };
     }
   }
 }

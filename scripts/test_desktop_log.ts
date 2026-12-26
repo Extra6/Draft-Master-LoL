@@ -19,6 +19,19 @@ assert.ok(!redactSecrets('C:\\Users\\Ignacio\\AppData\\Local\\Draftmaster').incl
 assert.ok(!redactSecrets('/Users/ignacio/Library/Logs/draftmaster').includes('ignacio'), 'oculta ruta macOS');
 assert.ok(!redactSecrets('/home/ignacio/.config/draftmaster').includes('ignacio'), 'oculta ruta Linux');
 
+// Campos JSON cortos de cuenta/PII y flags de línea de comandos del LCU
+assert.ok(!redactSecrets('{"puuid":"short-id","summonerName":"Juan Perez","gameName":"MiNombre","tagLine":"LA2","displayName":"Display X","accountId":123456,"summonerId":987654}').includes('Juan Perez'), 'oculta summonerName con espacio');
+const jsonClean = redactSecrets('{"puuid":"short-id","summonerName":"Juan Perez","gameName":"MiNombre","tagLine":"LA2","displayName":"Display X","accountId":123456,"summonerId":987654}');
+for (const leak of ['short-id', 'Juan Perez', 'MiNombre', 'LA2', 'Display X', '123456', '987654']) {
+  assert.ok(!jsonClean.includes(leak), `no debe filtrar ${leak}: ${jsonClean}`);
+}
+const cliClean = redactSecrets('LeagueClientUx.exe --app-port=54321 --remote-auth-token=s3cr3tTok --remoting-auth-token=otherTok');
+for (const leak of ['54321', 's3cr3tTok', 'otherTok']) {
+  assert.ok(!cliClean.includes(leak), `no debe filtrar ${leak}: ${cliClean}`);
+}
+assert.equal(redactSecrets(cliClean), cliClean, 'redactSecrets debe ser idempotente');
+assert.ok(!redactSecrets('{"remoting-auth-token":"lcuTok12"}').includes('lcuTok12'), 'oculta remoting-auth-token JSON');
+
 // T4: extractRecentErrors (vacío, corrupto, filtrado, límite de líneas y caracteres)
 assert.deepEqual(extractRecentErrors(''), []);
 assert.deepEqual(extractRecentErrors(null as unknown as string), []);

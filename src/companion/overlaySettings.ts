@@ -46,21 +46,22 @@ export function normalizeOverlaySettings(raw: unknown): OverlaySettings {
   const d = DEFAULT_OVERLAY_SETTINGS;
   const bool = (v: unknown, def: boolean) => (typeof v === 'boolean' ? v : def);
   return {
-    picks: Math.round(clamp(o.picks, 3, 20, d.picks)),
-    bans: Math.round(clamp(o.bans, 3, 12, d.bans)),
+    // Solo maestría y el plegado de secciones se persisten; el resto queda fijado a sus valores de fábrica.
+    picks: d.picks,
+    bans: d.bans,
     masteryWeight: clamp(o.masteryWeight, 0, 2, d.masteryWeight),
     sort: 'total', // modelo único: sin opciones de orden
-    showScores: bool(o.showScores, d.showScores),
-    showReasons: bool(o.showReasons, d.showReasons),
-    showBanned: bool(o.showBanned, d.showBanned),
+    showScores: d.showScores,
+    showReasons: d.showReasons,
+    showBanned: d.showBanned,
     hideUnknown: false,
-    opacity: Math.round(clamp(o.opacity, 40, 100, d.opacity)),
-    scale: Math.round(clamp(o.scale, 85, 140, d.scale)),
-    compact: bool(o.compact, d.compact),
+    opacity: d.opacity,
+    scale: d.scale,
+    compact: d.compact,
     collapsePicks: bool(o.collapsePicks, d.collapsePicks),
     collapseBans: bool(o.collapseBans, d.collapseBans),
-    autoImport: bool(o.autoImport, d.autoImport),
-    streakAlert: bool(o.streakAlert, d.streakAlert),
+    autoImport: d.autoImport,
+    streakAlert: d.streakAlert,
     showWinProbRange: false,
     // Modelo único (el medido de mayor probabilidad de victoria que está en producción): no es configurable.
     recommendMode: DEFAULT_RECOMMEND_MODE,
