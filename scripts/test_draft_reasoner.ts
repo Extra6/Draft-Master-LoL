@@ -24,6 +24,6 @@ assert.ok(tr.frontline > ts.frontline && ts.burst > tr.burst);
 
 const bl = recommendBuilds(b, items, 'Udyr', ['Soraka', 'Zed', 'Malphite'], { adjustments: [] });
 console.log(bl.map((o) => `${o.key}: ${o.items.map((i) => i.name).join(', ')} | ${o.boots?.name} | ${o.summary}`).join('\n'));
-assert.ok(bl[0].key === 'standard' && bl[0].items.length >= 3);
+assert.ok(bl.some((o) => o.key === 'standard') && bl[0].items.length >= 3);
 assert.ok(bl.every((o) => new Set(o.items.map((i) => i.id)).size === o.items.length), 'sin ítems repetidos');
 console.log('draft reasoner tests passed');

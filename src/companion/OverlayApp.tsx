@@ -98,7 +98,7 @@ const TurnTimer = memo(function TurnTimer({ timeLeftMs, receivedAt }: { timeLeft
   }, [valid, timeLeftMs, receivedAt]);
   if (!valid) return null;
   const secondsLeft = Math.max(0, Math.round((timeLeftMs - (now - receivedAt)) / 1000));
-  return <span className={`rounded-full border px-3 py-1 font-mono text-[13px] font-bold tabular-nums ${secondsLeft <= 5 ? 'border-rose-400/40 bg-rose-500/10 text-rose-300 animate-pulse' : 'border-white/10 bg-white/[0.04] text-lo-goldtext'}`}>{t('overlay.seconds', { s: secondsLeft })}</span>;
+  return <span className={`shrink-0 whitespace-nowrap rounded-full border px-3 py-1 font-mono text-[13px] font-bold tabular-nums ${secondsLeft <= 5 ? 'border-rose-400/40 bg-rose-500/10 text-rose-300 animate-pulse' : 'border-white/10 bg-white/[0.04] text-lo-goldtext'}`}>{t('overlay.seconds', { s: secondsLeft })}</span>;
 });
 
 const fmtPts = (n: number) => `${n > 0 ? '+' : ''}${n.toFixed(1)}`;

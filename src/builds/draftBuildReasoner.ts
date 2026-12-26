@@ -238,7 +238,14 @@ export function recommendBuilds(b: CompactBuild, items: ItemCatalog | null, cham
   const needArmor = needs.some((n) => n.need === 'ARMOR'), needMr = needs.some((n) => n.need === 'MAGIC_RESIST');
   const sameSet = adapted.length === std.length && adapted.every((a) => std.some((s) => s.id === a.id));
   const hasReason = adapted.some((a) => a.why.length > 0);
-  if (!sameSet && hasReason) out.push({ key: 'adapted', items: adapted, boots: bestBoots(needArmor, needMr), summary: needs.map((n) => n.need), ownDamage });
+  if (!sameSet && hasReason) {
+    const opt: BuildOption = { key: 'adapted', items: adapted, boots: bestBoots(needArmor, needMr), summary: needs.map((n) => n.need), ownDamage };
+    // El build principal es el que responde a la situación: si la adaptación cambió algún ítem por una razón de contexto
+    // (necesidad del kit rival o ventaja medida en el ladder), va primero; si no, el estándar sigue siendo la mejor lectura.
+    const stdIds = new Set(std.map((x) => x.id));
+    const contextual = adapted.some((a) => !stdIds.has(a.id) && a.why.some((w) => w.code !== 'popular'));
+    if (contextual) out.unshift(opt); else out.push(opt);
+  }
 
   // Alternativa: el núcleo de dos ítems con mejor win rate que NO repite el núcleo estándar ni grupos excluyentes.
   const stdTop = new Set(std.slice(0, 2).map((s) => s.id));

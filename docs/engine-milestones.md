@@ -42,3 +42,13 @@ Precisión, Brier y log loss se calculan sobre la misma muestra (partidas en com
 | `universalRoles` (`scenarioContext`, OFF, Tanda 4 · U2/U3) | pendiente de medir | OFF bit-idéntico (`360/360` golden intacto); ON evalúa los 173 campeones sin descarte `NON_VIABLE` ni bonos estáticos en pre-screen; `test_role_universality` `8/8` PASS |
 
 
+
+## Builds: el build principal ahora responde al contexto (2026-12-26)
+
+- **Tipo de cambio:** estratégico de *presentación del motor de builds* (qué opción se muestra primero). No toca el motor de recomendación de campeones; golden sin cambios.
+- **Referencia:** commit `9074b65`. **Diagnóstico** (`scripts/diag_build_diversity.ts`, 369 campeón×rol con n≥150, 40 composiciones rivales aleatorias cada uno, 14 760 pruebas): el build mostrado en primer lugar era **idéntico en el 100 %** de los casos (1,00 builds principales distintos); el contexto solo llegaba a la opción «adaptada», que quedaba segunda.
+- **Cambio:** si la opción adaptada cambia algún ítem por una razón de contexto (necesidad del kit rival o ventaja medida en el ladder), pasa a ser la principal; el estándar queda como alternativa. Sin contexto relevante, el estándar sigue primero.
+- **Resultado:** 9,71 builds principales distintos de media por campeón×rol; la adaptada es la principal en el 84 % de las pruebas; `test_build_sanity_all` 0 violaciones; test de regresión `test_build_context_diversity` (mínimo 3).
+- **Límite honesto:** esto mide *sensibilidad al contexto*, no mejora de win rate. No hay datos de resultado por build×contexto en el sandbox para demostrar que la adaptada gane más; las ventajas por contexto ya usadas (lifts del ladder) son observacionales. No se presenta como mejora predictiva.
+- **Orden de compra / habilidades:** el pipeline (`src/ladder/orders.ts`, timelines) existe pero `ladderOrders.json` está vacío hasta la primera corrida semanal con clave Riot (lun 2026-12-28); Match-V5 sin timeline solo da el inventario final. Hasta entonces el orden mostrado es la prioridad por popularidad/contexto, y así se rotula en la nota de datos.
+- **ML/RL (evaluación):** techo medido ≈ +2,0 pp Δpct y ≈53–54 % de acierto en predicción de victoria (run 7, modelo unificado); GBM/FM/embeddings no han superado el modelo lineal/BT dentro del IC; RL/bandits offline no son aplicables: no hay política de comportamiento registrada, ni orden real de picks, ni retorno contrafactual. Siguiente paso válido: confirmación sellada única tras 2026-12-28 (partidas posteriores al 21/12); no se afina más sobre la cohorte común.

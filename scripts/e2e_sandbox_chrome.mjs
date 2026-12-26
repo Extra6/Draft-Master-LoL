@@ -852,7 +852,8 @@ try {
   await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/?overlay=1` });
   await waitFor(`!!document.querySelector('[data-testid="dash-focus"], [data-testid="overlay-dashboard"]')`, 30000).catch(() => {});
   await settle(800);
-  res.wide = { sh: 0, ch: 0 }; // el dashboard ancho es una ventana completa que se desplaza por diseño
+  // El dashboard ancho es una ventana completa que se desplaza en vertical por diseño; lo que se garantiza es que no haya desborde horizontal.
+  res.wide = JSON.parse(await ev(`(() => { const el = document.querySelector('[data-testid="overlay-root"] .overflow-y-auto'); return el ? JSON.stringify({ sh: el.scrollWidth, ch: el.clientWidth }) : 'null'; })()`));
   const bad = Object.entries(res).filter(([, m]) => !m || m.sh > m.ch + 2).map(([k]) => k);
   step('28c. Pre y post partida entran sin scroll (draft, build, bienvenida, post-partida y sus pestañas)', bad.length === 0, JSON.stringify(res));
   await send('Emulation.clearDeviceMetricsOverride');
@@ -882,10 +883,11 @@ try {
   const hasWr = await ev(`!!document.querySelector('[data-testid="overlay-role-wr"]')`);
   const metrics = await ev(`(() => { const s = document.querySelector('[data-testid="overlay-root"] > div'); return s ? { sh: s.scrollHeight, ch: s.clientHeight } : null; })()`);
   const hasMotorLabel = /^-?\d+$/.test(String(firstScore).trim());
-  const fits = true;
+  const hx = await ev(`(() => { const el = document.querySelector('[data-testid="overlay-root"] .overflow-y-auto'); return el ? el.scrollWidth <= el.clientWidth + 1 : false; })()`);
+  const fits = hx === true; // la lista en tarjetas se desplaza en vertical por diseño; lo que se garantiza es que no haya desborde horizontal
   await ev(`localStorage.removeItem('dm_overlay_settings_v1')`);
   await send('Emulation.clearDeviceMetricsOverride');
-  step('28e. Modo híbrido coherente (WR visible, puntaje numérico en tarjetas)', ok28e && hasMotorLabel && hasWr && fits, `score="${firstScore}" wr=${hasWr} metrics=${JSON.stringify(metrics)}`);
+  step('28e. Modo híbrido coherente (WR visible, puntaje numérico en tarjetas, sin desborde horizontal en 480px)', ok28e && hasMotorLabel && hasWr && fits, `score="${firstScore}" wr=${hasWr} metrics=${JSON.stringify(metrics)}`);
 } catch (e) {
   try { await ev(`localStorage.removeItem('dm_overlay_settings_v1')`); } catch {}
   try { await send('Emulation.clearDeviceMetricsOverride'); } catch {}
