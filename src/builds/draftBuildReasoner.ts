@@ -109,6 +109,8 @@ export const LOW_SAMPLE_RUNE_MIN_GAMES = 8;
 export const LOW_SAMPLE_RUNE_MIN_SHARE = 0.30;
 
 const K = 25;
+/** Partidas mínimas de un ítem para que una sustitución por necesidad del kit rival cuente como respaldada. */
+export const MIN_SWAP_GAMES = 30;
 const shrunk = (n: number, w: number, k = K) => (w + 0.5 * k) / (n + k);
 
 export function recommendRunes(
@@ -243,15 +245,18 @@ export function recommendBuilds(b: CompactBuild, items: ItemCatalog | null, cham
     // El build principal es el que responde a la situación: si la adaptación cambió algún ítem por una razón de contexto
     // (necesidad del kit rival o ventaja medida en el ladder), va primero; si no, el estándar sigue siendo la mejor lectura.
     const stdIds = new Set(std.map((x) => x.id));
-    // Cada ítem que entra necesita respaldo propio: ventaja medida en el ladder, o una necesidad del kit rival cubierta por un ítem
-    // que el campeón realmente lleva (≥5 % de las partidas, mismo piso que botas y pares) y cuyo win rate no es claramente peor
-    // (más de 2 pp) que el de los ítems que desplaza. Un ítem de catálogo sin historial para este campeón no basta para desplazar al estándar.
+    // Cada ítem que entra necesita respaldo propio: ventaja medida en el ladder (`ctxLift`), o una necesidad del kit rival cubierta por
+    // un ítem que el campeón lleva con muestra suficiente (≥ MIN_SWAP_GAMES partidas, no un porcentaje fijo: así un ítem situacional
+    // poco común pero bien muestreado sí cuenta) y que NO es creíblemente peor que lo que desplaza (el límite superior del intervalo de
+    // Wilson 95 % de su win rate alcanza al win rate contraído —empirical Bayes— de los ítems desplazados). Un ítem de catálogo sin
+    // historial para este campeón no basta para desplazar al estándar. Los umbrales son convencionales (n≥30, 95 %), no ajustados.
     const swappedIn = adapted.filter((a) => !stdIds.has(a.id));
     const displaced = std.filter((x) => !adapted.some((a) => a.id === x.id));
-    const wrs = displaced.map((x) => x.winRate).filter((v): v is number => typeof v === 'number');
-    const dispWr = wrs.length ? wrs.reduce((p, c) => p + c, 0) / wrs.length : null;
+    const shr = (x: PathItem) => { const n = ((x.pickRate ?? 0) / 100) * b.n; const w = ((x.winRate ?? 50) / 100) * n; return shrunk(n, w); };
+    const dispWr = displaced.length ? displaced.reduce((p, c) => p + shr(c), 0) / displaced.length : null;
+    const wilsonUpper = (x: PathItem) => { const n = ((x.pickRate ?? 0) / 100) * b.n; if (n <= 0 || typeof x.winRate !== 'number') return 0; const p = x.winRate / 100; const z = 1.96; const d = 1 + (z * z) / n; return (p + (z * z) / (2 * n) + z * Math.sqrt((p * (1 - p)) / n + (z * z) / (4 * n * n))) / d; };
     const evidenced = (a: PathItem) => a.why.some((w) => w.code === 'ctxLift')
-      || (a.why.some((w) => w.code === 'need') && (a.pickRate ?? 0) >= 5 && typeof a.winRate === 'number' && (dispWr === null || a.winRate >= dispWr - 2));
+      || (a.why.some((w) => w.code === 'need') && ((a.pickRate ?? 0) / 100) * b.n >= MIN_SWAP_GAMES && (dispWr === null || wilsonUpper(a) >= dispWr));
     const contextual = swappedIn.length > 0 && swappedIn.every(evidenced);
     if (contextual) out.unshift(opt); else out.push(opt);
   }

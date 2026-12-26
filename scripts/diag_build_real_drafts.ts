@@ -33,8 +33,10 @@ const LIMIT = Number(process.env.DRAFT_LIMIT ?? drafts.length);
 (async () => {
   await loadLadderRelations();
   let n = 0, adaptedFirst = 0, swapHist: Record<number, number> = {}, onlyNeed = 0, anyLift = 0, noOpts = 0;
-  const stab: number[] = [];
-  for (const d of drafts.slice(0, LIMIT)) for (const side of [[d.b, d.r], [d.r, d.b]] as const) {
+  const stab: number[] = []; const perDraft: { st: number[]; ad: number[] }[] = [];
+  let sd = 99; const rnd = () => (sd = (sd * 1664525 + 1013904223) % 4294967296) / 4294967296;
+  const pool = [...new Set(drafts.flatMap((d) => [...d.b, ...d.r]))];
+  for (const d of drafts.slice(0, LIMIT)) { const pd = { st: [] as number[], ad: [] as number[] }; perDraft.push(pd); for (const side of [[d.b, d.r], [d.r, d.b]] as const) {
     const [mine, theirs] = side;
     for (let i = 0; i < 5; i++) {
       const opts = run(mine[i], ROLES[i], mine, theirs);
@@ -51,15 +53,22 @@ const LIMIT = Number(process.env.DRAFT_LIMIT ?? drafts.length);
         if (lift) anyLift++; else onlyNeed++;
       }
       // Estabilidad: cambiar UN rival (no el de línea) por otro campeón real del mismo draft rival-opuesto.
-      const alt = theirs.slice(); const j = (i + 2) % 5; alt[j] = mine[(i + 3) % 5];
+      // Mismo draft, cambia EXACTAMENTE un rival (no el de la misma línea) por un campeón real que no está en el draft; semilla fija.
+      const alt = theirs.slice(); const j = (i + 1 + Math.floor(rnd() * 4)) % 5;
+      let rep = pool[Math.floor(rnd() * pool.length)]; while ([...mine, ...theirs].includes(rep)) rep = pool[Math.floor(rnd() * pool.length)];
+      alt[j] = rep;
       const o2 = run(mine[i], ROLES[i], mine, alt);
-      if (o2?.length) stab.push(jac(sig(first), sig(o2[0])));
+      if (o2?.length) { const v = jac(sig(first), sig(o2[0])); stab.push(v); pd.st.push(v); }
+      pd.ad.push(first.key === 'adapted' ? 1 : 0);
     }
-  }
+  } }
   const mean = stab.reduce((a, c) => a + c, 0) / (stab.length || 1);
+  // IC95 bootstrap por PARTIDA (los 10 jugadores de un draft no son independientes).
+  const boot = (f: (d: { st: number[]; ad: number[] }) => number[]) => { const m: number[] = []; for (let r = 0; r < 600; r++) { let t = 0, c = 0; for (let k = 0; k < perDraft.length; k++) { const v = f(perDraft[Math.floor(rnd() * perDraft.length)]); for (const x of v) { t += x; c++; } } m.push(t / (c || 1)); } m.sort((a, b) => a - b); return [+m[15].toFixed(3), +m[584].toFixed(3)]; };
+  const ciStab = boot((d) => d.st), ciAd = boot((d) => d.ad);
   const res = { adaptadaPrincipal: adaptedFirst / n, estabilidad: mean };
   if (process.env.ASSERT) { assert.ok(res.adaptadaPrincipal > 0.05 && res.adaptadaPrincipal < 0.5, `adaptada principal fuera de rango: ${res.adaptadaPrincipal}`); assert.ok(res.estabilidad >= 0.85, `estabilidad baja: ${res.estabilidad}`); console.log('test_build_real_drafts OK', JSON.stringify(res)); return; }
   console.log(JSON.stringify({ jugadoresConBuild: n, sinDatos: noOpts, adaptadaPrincipal: +(adaptedFirst / n).toFixed(3), itemsCambiados: swapHist,
     sustitucionesConVentajaLadder: anyLift, sustitucionesSoloPorNecesidadDelKit: onlyNeed,
-    estabilidadJaccardCambiandoUnRival: +mean.toFixed(3), pctIdenticoTrasCambioMenor: +(stab.filter((x) => x === 1).length / stab.length).toFixed(3) }, null, 1));
+    estabilidadJaccardCambiandoUnRival: +mean.toFixed(3), ic95Estabilidad: ciStab, ic95AdaptadaPrincipal: ciAd, metrica: 'Jaccard a nivel de ítems del build principal; un rival no-línea sustituido por campeón real ausente del draft, semilla fija', pctIdenticoTrasCambioMenor: +(stab.filter((x) => x === 1).length / stab.length).toFixed(3) }, null, 1));
 })();
