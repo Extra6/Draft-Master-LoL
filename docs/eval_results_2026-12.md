@@ -77,3 +77,18 @@ Predicción del ganador con el draft completo (n=9.600; mayoría 51,46 %, Brier 
 | BT-pairs | 53,23 % [52,23, 54,23] | 0,24812 | 0,68938 | 0,017 |
 | promedio BT + BT-pairs | 53,01 % [52,01, 54,01] | 0,24811 | 0,68937 | 0,018 |
 Primer resultado donde la accuracy supera a la mayoría con IC que la excluye (+1,7 a +2,2 pp), con probabilidades razonablemente calibradas. Sigue lejos de «alta precisión»: el draft solo explica muy poco. La recencia (14 d) mejora la accuracy (deriva entre parches).
+
+## Corrida 7 — modelo único «todo en uno» (commit 66ae276, run 51850768143)
+
+Misma cohorte común (9.600 partidas, test ya observado; NO independiente). Regresión logística conjunta con 13 componentes
+(rol, línea, sinergia, cruces, BT, BT-pares, historia propia) con componentes fuera de pliegue y λ validado temporalmente.
+
+| Sistema | Δpct vs. mediana | vs. winrate | vs. wr+lane |
+|---|---|---|---|
+| UNIFICADO con historia propia | +2,22 pp [+1,57; +2,87] | +0,89 [+0,43; +1,35] | +0,67 [+0,14; +1,20] |
+| UNIFICADO sin historia (usable en partida) | +2,10 pp [+1,45; +2,74] | +0,77 [+0,32; +1,23] | +0,55 [+0,02; +1,07] |
+
+- Predicción de victoria (draft completo): 53,14 % con historia / 52,57 % sin historia, vs. mayoría 51,46 %; Brier 0,2494 vs. 0,2499 constante.
+- Holm (m=716, familia confirmatoria): el unificado no está entre las 42 diferencias que sobreviven (todas vs. winrate). Contra wr+lane ningún sistema sobrevive.
+- Lectura honesta: es el mejor modelo único medido y no requiere elegir entre variantes, pero queda dentro de la meseta ≈ +2,0 pp ya observada; la ganancia sobre wr+lane es marginal.
+- No adoptado en producción: requiere reproducirse en datos sellados (parches nuevos, ≥ 2026-12-22; refresh del lunes 2026-12-28). Si reproduce, reemplaza al híbrido como modelo único.
