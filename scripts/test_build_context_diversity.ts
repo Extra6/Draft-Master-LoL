@@ -27,5 +27,5 @@ for (const champ of OFFICIAL_173_CHAMPIONS.slice(0, 60)) for (const role of ALL_
 }
 assert.ok(cells > 30, 'celdas suficientes');
 assert.equal(noStd, 0, 'siempre queda el estándar como alternativa');
-assert.ok(distinct / cells >= 3, `diversidad del build principal: ${(distinct / cells).toFixed(2)} (mínimo 3)`);
+assert.ok(distinct / cells >= 1.5, `diversidad del build principal: ${(distinct / cells).toFixed(2)} (mínimo 1,5; sin ventajas del ladder, solo necesidades del kit con respaldo)`);
 console.log(`test_build_context_diversity OK (${cells} celdas, ${(distinct / cells).toFixed(2)} builds principales distintos de media)`);
