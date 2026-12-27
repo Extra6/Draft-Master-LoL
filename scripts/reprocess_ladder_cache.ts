@@ -15,6 +15,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { resolveDraftmasterChampionId } from '../src/utils/championNumericKeys';
+import { splitByInclusiveCut } from '../src/research/sealedCut';
 import { latestPatch, patchForms, patchMatches } from '../src/ladder/aggregate';
 import { loadMasterUnion, DEFAULT_MIN_MASTER } from './_masterList';
 import { buildOutputs, processMatches } from '../src/ladder/process';
@@ -70,9 +71,13 @@ if (flag('inspect')) {
   process.exit(0);
 }
 
-const trainFrac = Number(arg('train-frac', '0'));
+const explicitCutArg = Number(arg('cut-ms', '0')) || 0;
+if (process.argv.includes('--cut-ms') && !(explicitCutArg > 0)) { console.error('--cut-ms inválido (epoch ms > 0).'); process.exit(1); }
+if (explicitCutArg > 0 && !arg('out-dir', '')) { console.error('--cut-ms requiere --out-dir (nunca escribe en src/data).'); process.exit(1); }
+// --cut-ms fuerza SIEMPRE la rama de holdout (antes, sin --train-frac caía a la ruta de producción y escribía src/data con TODAS las partidas).
+const trainFrac = explicitCutArg > 0 ? 0.5 : Number(arg('train-frac', '0'));
 // El parche se resuelve antes de ramificar (antes, 'latest' llegaba sin resolver al modo --train-frac). Sin --patch en --train-frac se usa el más reciente.
-if (trainFrac > 0 && trainFrac < 1 && !patches.length) {
+if (trainFrac > 0 && trainFrac < 1 && !patches.length && !(explicitCutArg > 0)) {
   // El parche más reciente puede ser muy nuevo (pocas partidas → backtest sin poder estadístico): si tiene < MIN, se suma el anterior(es).
   const MIN = Number(arg('min-backtest-games', '6000')); const counts = new Map<string, number>();
   for (const m of load()) { const v = m.info?.gameVersion?.split('.').slice(0, 2).join('.'); if (v) counts.set(v, (counts.get(v) ?? 0) + 1); }
@@ -93,12 +98,19 @@ if (trainFrac > 0 && trainFrac < 1) {
   const stamped: { f: string; t: number }[] = [];
   for (const f of files) { try { const m = JSON.parse(fs.readFileSync(f, 'utf8')) as LadderMatch; const t = tsOf(m); if (t && patchMatches(patches, m.info?.gameVersion)) stamped.push({ f, t }); /* el corte 70/30 se hace dentro del parche pedido */ } catch { unreadable++; } }
   stamped.sort((a, b) => a.t - b.t);
-  // --cut-ms <epochMs>: corte temporal EXPLÍCITO (evaluación sellada): entrena solo con partidas ANTERIORES a ese instante.
-  // Sin él, el corte es el cuantil --train-frac (comportamiento histórico, sin cambios).
-  const explicitCut = Number(arg('cut-ms', '0')) || 0;
-  const cutIdx = explicitCut > 0 ? stamped.filter((x) => x.t < explicitCut).length : Math.floor(stamped.length * trainFrac);
-  const cutMs = explicitCut > 0 ? explicitCut : (stamped[cutIdx]?.t ?? 0);
-  const trainFiles = stamped.slice(0, cutIdx).map((x) => x.f);
+  // --cut-ms <epochMs>: corte temporal EXPLÍCITO (evaluación sellada): entrena solo con partidas con ts <= cut-ms (INCLUSIVO, igual que el protocolo).
+  // Sin parches => TODOS los parches. Sin timestamp / id duplicado => excluidas y contadas. cut.json.cutMs = frontera EXCLUSIVA (cut+1) para el evaluador.
+  const explicitCut = explicitCutArg;
+  let cutIdx: number, cutMs: number, trainFiles: string[]; let cutCounts: unknown = null;
+  if (explicitCut > 0) {
+    const items = stamped.map((x) => { let id = ''; try { id = String((JSON.parse(fs.readFileSync(x.f, 'utf8')) as LadderMatch).metadata?.matchId ?? ''); } catch { /* */ } return { id, t: x.t }; });
+    const r0 = splitByInclusiveCut(items, explicitCut);
+    cutCounts = { ...r0.counts, unreadable, noTimestampFiles: files.length - stamped.length - unreadable };
+    trainFiles = r0.trainIdx.map((i) => stamped[i].f); cutIdx = trainFiles.length; cutMs = r0.exclusiveBoundaryMs;
+    console.log('Corte explícito (inclusivo ≤ ' + new Date(explicitCut).toISOString() + '):', JSON.stringify(cutCounts));
+  } else {
+    cutIdx = Math.floor(stamped.length * trainFrac); cutMs = stamped[cutIdx]?.t ?? 0; trainFiles = stamped.slice(0, cutIdx).map((x) => x.f);
+  }
   function* loadTrain(): Generator<LadderMatch> { for (const f of trainFiles) { try { yield JSON.parse(fs.readFileSync(f, 'utf8')) as LadderMatch; } catch { /* ya contado */ } } }
   const now0 = Date.now();
   const mlT = loadMasterUnion(regions); const masterT = { puuids: mlT.puuids, min: Number(arg('min-master', String(DEFAULT_MIN_MASTER))) };
@@ -109,7 +121,7 @@ if (trainFrac > 0 && trainFrac < 1) {
   fs.mkdirSync(outDir, { recursive: true });
   fs.writeFileSync(path.join(outDir, 'ladderMeta.json'), JSON.stringify(ot.meta));
   fs.writeFileSync(path.join(outDir, 'ladderRelations.json'), JSON.stringify(ot.relations));
-  fs.writeFileSync(path.join(outDir, 'cut.json'), JSON.stringify({ cutMs, trainMatches: rt.valid, trainFrac: explicitCut > 0 ? stamped.length ? cutIdx / stamped.length : 0 : trainFrac, explicitCut: explicitCut > 0 }));
+  fs.writeFileSync(path.join(outDir, 'cut.json'), JSON.stringify({ cutMs, trainMatches: rt.valid, trainFrac: explicitCut > 0 ? (stamped.length ? cutIdx / stamped.length : 0) : trainFrac, explicitCut: explicitCut > 0, lastTrainMs: explicitCut > 0 ? explicitCut : null, boundary: explicitCut > 0 ? 'train<=lastTrainMs; cutMs exclusivo=lastTrainMs+1' : 'train<cutMs', counts: cutCounts }));
   console.log(`Entrenamiento: ${rt.valid} partidas válidas anteriores a ${new Date(cutMs).toISOString()} → ${outDir}/ladderMeta.json (src/data intacto).`);
   console.log(`Backtest sin fuga:  $env:DM_LADDER_META_FILE="${path.join(outDir, 'ladderMeta.json')}"; npm run backtest:ladder -- --holdout-dir ${outDir}`);
   process.exit(0);

@@ -19,6 +19,7 @@ import { OFFICIAL_173_CHAMPIONS } from '../src/utils/officialChampionsData';
 import { resolveDraftmasterChampionId } from '../src/utils/championNumericKeys';
 import { masterCount, type LadderMatch } from '../src/ladder/aggregate';
 import { loadMasterUnion, DEFAULT_MIN_MASTER } from './_masterList';
+import { selectExactSealed } from '../src/research/sealedCut';
 import { ladderVs, setLadderRelationsForTest } from '../src/utils/ladderRelations';
 import { getProMetaProvenance } from '../src/utils/proMeta';
 import { DATA_DRAGON_VERSION } from '../src/engines/interactions/abilityModels';
@@ -516,7 +517,18 @@ function main(): void {
   }
 
   // Corte temporal entrenamiento (para baselines sin fuga) / prueba (evaluación).
-  const { trainEntries, testEntries } = splitTrainTest(entries, { cutMs: holdoutDir ? CUT_MS : 0, trainFrac, maxTest: maxFast });
+  // Con --sealed-manifest la prueba es EXACTAMENTE la cohorte del manifiesto (sin truncar ni muestrear); requiere holdout con corte explícito.
+  let sealedSel: { trainEntries: typeof entries; testEntries: typeof entries } | null = null;
+  if (sealedManifestFile) {
+    if (!holdoutDir) throw new Error('--sealed-manifest requiere --holdout-dir (cut.json con corte explícito).');
+    const cj = JSON.parse(fs.readFileSync(path.join(holdoutDir, 'cut.json'), 'utf8'));
+    if (!cj.explicitCut) throw new Error('--sealed-manifest requiere un holdout generado con --cut-ms (cut.json.explicitCut).');
+    const mf = JSON.parse(fs.readFileSync(sealedManifestFile, 'utf8')) as { manifest?: { matchIdsSha256?: string }; matchIds?: string[] };
+    if (!mf.matchIds || !mf.manifest?.matchIdsSha256) throw new Error('manifiesto sellado inválido');
+    sealedSel = selectExactSealed(entries, mf.matchIds, mf.manifest.matchIdsSha256, CUT_MS, maxFast);
+    console.log(`Prueba SELLADA exacta: ${sealedSel.testEntries.length} partidas del manifiesto · train ${sealedSel.trainEntries.length}`);
+  }
+  const { trainEntries, testEntries } = sealedSel ?? splitTrainTest(entries, { cutMs: holdoutDir ? CUT_MS : 0, trainFrac, maxTest: maxFast });
   const disj = checkDisjointPartitions(trainEntries, testEntries);
   if (!disj.disjoint) {
     console.error(`ERROR DE AISLAMIENTO: solapamiento entre train y test (${disj.overlapCount} partidas).`);

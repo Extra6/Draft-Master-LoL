@@ -81,6 +81,8 @@ jobs:
             .cache/timeline
           key: ladder-${{ github.run_id }}
       - name: Registrar backtest sin fuga (historial de precisión)
+        # SUSPENDIDO hasta cerrar la evaluación sellada (docs/sealed_eval_protocol.md): evalúa el 30 % más nuevo de la caché, que incluye la cohorte sellada.
+        if: ${{ false }}
         continue-on-error: true
         run: npx tsx scripts/record_backtest.ts
       - name: Validar que el archivo es utilizable

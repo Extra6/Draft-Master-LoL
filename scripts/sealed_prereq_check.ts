@@ -22,29 +22,33 @@ export interface MatchStub { id: string; ts: number; patch: string; queue: numbe
 export interface PrereqOptions { cutoffMs: number; embargoMs: number; minPatch: string; minSealed: number }
 export interface PrereqReport {
   verdict: 'PASS' | 'BLOCKED'; blockers: string[];
-  counts: { total: number; duplicates: number; train: number; embargo: number; sealed: number; sealedAfterCutoffButOldPatch: number; missingFields: number };
+  counts: { total: number; duplicates: number; train: number; embargo: number; sealed: number; sealedAfterCutoffButOldPatch: number; missingFields: number; otherQueue: number; queueMissing: number };
   sealedPatches: Record<string, number>; trainMaxTs: number | null; sealedMinTs: number | null; sealedMaxTs: number | null;
   trainIdsSha256: string; sealedIdsSha256: string; sealedIds: string[];
 }
 const sha = (ids: string[]) => crypto.createHash('sha256').update([...ids].sort().join('\n')).digest('hex');
-const patchKey = (v: string) => { const [a, b] = v.split('.').map(Number); return (a || 0) * 1000 + (b || 0); };
+// Match-V5 devuelve gameVersion "16.25.x" para la temporada que el protocolo llama 26.25: se normaliza AMBAS formas (mayor >= 20 → mayor-10)
+// antes de comparar; antes "16.25" < "26.25" descartaba toda la cohorte sellada como 'parche viejo'. Parche no parseable => NaN => bloquea.
+export const patchKey = (v: string): number => { const p = v.split('.'); if (p.length < 2 || !/^\d+$/.test(p[0]) || !/^\d+$/.test(p[1])) return NaN; let a = Number(p[0]); if (a >= 20) a -= 10; return a * 1000 + Number(p[1]); };
 
 export function checkSealedPrereqs(matches: MatchStub[], o: PrereqOptions): PrereqReport {
   const blockers: string[] = [];
   const seen = new Map<string, number>(); let missing = 0;
-  for (const m of matches) { if (!m.id || !m.ts || !m.patch) { missing++; continue; } seen.set(m.id, (seen.get(m.id) ?? 0) + 1); }
+  for (const m of matches) { if (!m.id || !Number.isFinite(m.ts) || m.ts <= 0 || !Number.isFinite(patchKey(m.patch))) { missing++; continue; } seen.set(m.id, (seen.get(m.id) ?? 0) + 1); }
   const dups = [...seen.values()].filter((c) => c > 1).length;
-  const uniq = new Map<string, MatchStub>(); for (const m of matches) if (m.id && m.ts && m.patch && !uniq.has(m.id)) uniq.set(m.id, m);
-  const train: string[] = [], sealed: string[] = [], emb: string[] = []; let oldPatch = 0; const patches: Record<string, number> = {};
+  const uniq = new Map<string, MatchStub>(); for (const m of matches) if (m.id && Number.isFinite(m.ts) && m.ts > 0 && Number.isFinite(patchKey(m.patch)) && !uniq.has(m.id)) uniq.set(m.id, m);
+  const train: string[] = [], sealed: string[] = [], emb: string[] = []; let oldPatch = 0, queueMissing = 0, otherQueue = 0; const patches: Record<string, number> = {};
   let trainMax: number | null = null, sMin: number | null = null, sMax: number | null = null;
   for (const m of uniq.values()) {
     if (m.ts <= o.cutoffMs) { train.push(m.id); trainMax = Math.max(trainMax ?? 0, m.ts); continue; }
     if (m.ts < o.cutoffMs + o.embargoMs) { emb.push(m.id); continue; }
     if (patchKey(m.patch) < patchKey(o.minPatch)) { oldPatch++; continue; }
-    if (m.queue !== 420) { continue; }
+    if (m.queue === null || m.queue === undefined || !Number.isFinite(m.queue)) { queueMissing++; continue; }
+    if (m.queue !== 420) { otherQueue++; continue; }
     sealed.push(m.id); patches[m.patch] = (patches[m.patch] ?? 0) + 1; sMin = Math.min(sMin ?? Infinity, m.ts); sMax = Math.max(sMax ?? 0, m.ts);
   }
   if (dups > 0) blockers.push(`${dups} matchId duplicados en la caché (posible doble ingesta entre shards/refrescos)`);
+  if (queueMissing > 0) blockers.push(`${queueMissing} partidas posteriores al embargo sin queueId (no se pueden clasificar: se bloquea en vez de excluir en silencio)`);
   if (missing > 0) blockers.push(`${missing} partidas sin id, instante o parche`);
   const trainSet = new Set(train); const overlap = sealed.filter((id) => trainSet.has(id)).length;
   if (overlap > 0) blockers.push(`${overlap} partidas en entrenamiento Y sellado`);
@@ -52,7 +56,7 @@ export function checkSealedPrereqs(matches: MatchStub[], o: PrereqOptions): Prer
   if (sealed.length < o.minSealed) blockers.push(`cohorte sellada insuficiente: ${sealed.length} < ${o.minSealed} (potencia mínima del protocolo)`);
   if (trainMax !== null && sMin !== null && !(sMin > trainMax)) blockers.push('el sellado no es estrictamente posterior al entrenamiento');
   return { verdict: blockers.length ? 'BLOCKED' : 'PASS', blockers,
-    counts: { total: matches.length, duplicates: dups, train: train.length, embargo: emb.length, sealed: sealed.length, sealedAfterCutoffButOldPatch: oldPatch, missingFields: missing },
+    counts: { total: matches.length, duplicates: dups, train: train.length, embargo: emb.length, sealed: sealed.length, sealedAfterCutoffButOldPatch: oldPatch, otherQueue, queueMissing, missingFields: missing },
     sealedPatches: patches, trainMaxTs: trainMax, sealedMinTs: sMin, sealedMaxTs: sMax, trainIdsSha256: sha(train), sealedIdsSha256: sha(sealed), sealedIds: sealed.sort() };
 }
 
