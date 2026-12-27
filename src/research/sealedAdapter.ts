@@ -14,16 +14,24 @@
  */
 import crypto from 'node:crypto';
 
-export interface PickRecord { ranker: string; matchId: string; side: string; role: string; percentile: number; won: boolean; actualChampionId: string; timestampMs: number }
-export const ROLES = ['TOP', 'JUNGLE', 'MIDDLE', 'BOTTOM', 'UTILITY'] as const;
-export type ExclusionReason = 'duplicate_pick' | 'incomplete_in_some_system' | 'invalid_value' | 'inconsistent_outcome' | 'inconsistent_identity' | 'bad_roster' | 'not_in_expected_cohort';
+export interface Slot { role: string; championId: string | null }
+/** Formato REAL de `eval_recommender --export-picks` (verificado contra un export real): side BLUE|RED, roles TOP|JUNGLE|MID|ADC|SUPPORT. */
+export interface PickRecord {
+  ranker: string; matchId: string; side: string; role: string; percentile: number; won: boolean; actualChampionId: string; timestampMs: number;
+  visibleBlue?: Slot[]; visibleRed?: Slot[]; blueBans?: string[]; redBans?: string[]; revealK?: number; visiblePicks?: number; scope?: string; pickOrderMode?: string; patch?: string;
+}
+export const ROLES = ['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'] as const;
+export const SIDES = ['BLUE', 'RED'] as const;
+export type ExclusionReason = 'duplicate_pick' | 'incomplete_in_some_system' | 'invalid_value' | 'inconsistent_board' | 'inconsistent_outcome' | 'inconsistent_identity' | 'bad_roster' | 'not_in_expected_cohort';
 export interface AdapterOptions { rankers: { a: string; b: string; c: string }; expectedMatchIds?: readonly string[]; forbidIds?: ReadonlySet<string>; maxTimestampMs?: number; maxDropFraction?: number }
 export interface Paired3 { a: number[]; b: number[]; c: number[] }
 export interface AdapterOutput {
   matchIds: string[]; timestamps: number[]; a: number[]; b: number[]; c: number[]; byRole: Record<string, Paired3>;
   report: { recordsIn: number; matchesSeen: number; matchesKept: number; excluded: Record<ExclusionReason, number>; excludedIds: Record<string, ExclusionReason>; missingExpected: number; dropFraction: number; outputSha256: string };
 }
-const REASONS: ExclusionReason[] = ['duplicate_pick', 'incomplete_in_some_system', 'invalid_value', 'inconsistent_outcome', 'inconsistent_identity', 'bad_roster', 'not_in_expected_cohort'];
+const canon = (x: unknown) => JSON.stringify(x ?? null);
+const obsKey = (r: PickRecord) => canon([r.scope, r.pickOrderMode, r.revealK, r.visiblePicks, r.visibleBlue, r.visibleRed, r.blueBans, r.redBans, r.patch]);
+const REASONS: ExclusionReason[] = ['duplicate_pick', 'incomplete_in_some_system', 'invalid_value', 'inconsistent_board', 'inconsistent_outcome', 'inconsistent_identity', 'bad_roster', 'not_in_expected_cohort'];
 
 export function adaptPickRecords(records: readonly PickRecord[], o: AdapterOptions): AdapterOutput {
   const sys = [o.rankers.a, o.rankers.b, o.rankers.c];
@@ -41,7 +49,7 @@ export function adaptPickRecords(records: readonly PickRecord[], o: AdapterOptio
     recordsIn++;
     const id = String(r.matchId ?? '');
     if (!id) throw new Error('registro sin matchId');
-    if (!Number.isFinite(r.percentile) || r.percentile < 0 || r.percentile > 1 || typeof r.won !== 'boolean' || !Number.isFinite(r.timestampMs) || r.timestampMs <= 0 || !r.actualChampionId || !(ROLES as readonly string[]).includes(r.role) || (r.side !== 'blue' && r.side !== 'red')) { mark(id, 'invalid_value'); }
+    if (!Number.isFinite(r.percentile) || r.percentile < 0 || r.percentile > 1 || typeof r.won !== 'boolean' || !Number.isFinite(r.timestampMs) || r.timestampMs <= 0 || !r.actualChampionId || !(ROLES as readonly string[]).includes(r.role) || !(SIDES as readonly string[]).includes(r.side)) { mark(id, 'invalid_value'); }
     const m = idx.get(id) ?? new Map(); idx.set(id, m);
     const s = m.get(r.ranker) ?? new Map(); m.set(r.ranker, s);
     const k = `${r.side}|${r.role}`;
@@ -51,23 +59,29 @@ export function adaptPickRecords(records: readonly PickRecord[], o: AdapterOptio
   const keep: { id: string; ts: number; d: [number, number, number]; role: Record<string, [number, number, number]> }[] = [];
   for (const [id, m] of idx) {
     if (bad.has(id)) continue;
-    const need = ['blue', 'red'].flatMap((sd) => ROLES.map((rl) => `${sd}|${rl}`));
+    const need = SIDES.flatMap((sd) => ROLES.map((rl) => `${sd}|${rl}`));
     if (sys.some((x) => !m.has(x))) { mark(id, 'incomplete_in_some_system'); continue; }
     if (sys.some((x) => { const s = m.get(x)!; return s.size !== 10 || need.some((k) => !s.has(k)); })) { mark(id, 'incomplete_in_some_system'); continue; }
     const ref = m.get(sys[0])!; let ok = true; let why: ExclusionReason = 'bad_roster';
-    const blueWon = ref.get('blue|TOP')!.won;
-    for (const k of need) { if (ref.get(k)!.won !== (k.startsWith('blue') ? blueWon : !blueWon)) { ok = false; why = 'inconsistent_outcome'; } }
+    const blueWon = ref.get('BLUE|TOP')!.won;
+    for (const k of need) { if (ref.get(k)!.won !== (k.startsWith('BLUE') ? blueWon : !blueWon)) { ok = false; why = 'inconsistent_outcome'; } }
     for (const x of sys.slice(1)) for (const k of need) {
       const p = ref.get(k)!, q = m.get(x)!.get(k)!;
       if (p.won !== q.won) { ok = false; why = 'inconsistent_outcome'; }
-      if (p.actualChampionId !== q.actualChampionId || p.timestampMs !== q.timestampMs) { ok = false; why = 'inconsistent_identity'; }
+      if (p.actualChampionId !== q.actualChampionId || p.timestampMs !== q.timestampMs || obsKey(p) !== obsKey(q)) { ok = false; why = 'inconsistent_identity'; }
     }
+    // Coherencia interna del tablero (equipo/rol/campeón): los 10 campeones reales son distintos y cada tablero visible coincide con ellos, con el hueco = el pick oculto.
+    if (ok) { const champ = new Map<string, string>(); for (const k of need) champ.set(k, ref.get(k)!.actualChampionId);
+      if (new Set(champ.values()).size !== 10) { ok = false; why = 'inconsistent_board'; }
+      else for (const k of need) { const r = ref.get(k)!; for (const [sd, vb] of [['BLUE', r.visibleBlue], ['RED', r.visibleRed]] as const) {
+        if (!vb) continue; if (vb.length !== 5) { ok = false; why = 'inconsistent_board'; break; }
+        for (const sl of vb) { const kk = `${sd}|${sl.role}`; const own = kk === k; if (!champ.has(kk) || (own ? sl.championId !== null : sl.championId !== champ.get(kk))) { ok = false; why = 'inconsistent_board'; } } } } }
     if (!ok) { mark(id, why); continue; }
     const per = sys.map((x) => { const s = m.get(x)!; const w: number[] = [], l: number[] = []; const rr: Record<string, number> = {};
-      for (const rl of ROLES) { const pb = s.get(`blue|${rl}`)!, pr = s.get(`red|${rl}`)!; const win = pb.won ? pb : pr, lose = pb.won ? pr : pb; w.push(win.percentile); l.push(lose.percentile); rr[rl] = 100 * (win.percentile - lose.percentile); }
+      for (const rl of ROLES) { const pb = s.get(`BLUE|${rl}`)!, pr = s.get(`RED|${rl}`)!; const win = pb.won ? pb : pr, lose = pb.won ? pr : pb; w.push(win.percentile); l.push(lose.percentile); rr[rl] = 100 * (win.percentile - lose.percentile); }
       const mw = w.reduce((p, c) => p + c, 0) / 5, ml = l.reduce((p, c) => p + c, 0) / 5; return { d: 100 * (mw - ml), rr }; });
     const role: Record<string, [number, number, number]> = {}; for (const rl of ROLES) role[rl] = [per[0].rr[rl], per[1].rr[rl], per[2].rr[rl]];
-    keep.push({ id, ts: ref.get('blue|TOP')!.timestampMs, d: [per[0].d, per[1].d, per[2].d], role });
+    keep.push({ id, ts: ref.get('BLUE|TOP')!.timestampMs, d: [per[0].d, per[1].d, per[2].d], role });
   }
   keep.sort((x, y) => x.ts - y.ts || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
   const excluded = Object.fromEntries(REASONS.map((r) => [r, 0])) as Record<ExclusionReason, number>;

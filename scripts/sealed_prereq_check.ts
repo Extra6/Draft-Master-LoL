@@ -28,10 +28,17 @@ export interface PrereqReport {
 }
 const sha = (ids: string[]) => crypto.createHash('sha256').update([...ids].sort().join('\n')).digest('hex');
 // Match-V5 devuelve gameVersion "16.25.x" para la temporada que el protocolo llama 26.25: se normaliza AMBAS formas (mayor >= 20 → mayor-10)
-// antes de comparar; antes "16.25" < "26.25" descartaba toda la cohorte sellada como 'parche viejo'. Parche no parseable => NaN => bloquea.
-export const patchKey = (v: string): number => { const p = v.split('.'); if (p.length < 2 || !/^\d+$/.test(p[0]) || !/^\d+$/.test(p[1])) return NaN; let a = Number(p[0]); if (a >= 20) a -= 10; return a * 1000 + Number(p[1]); };
+// antes de comparar (misma convención que src/ladder/aggregate.ts `patchForms`/`displayPatch`, la que produce ladderMeta.patches '26.xx'); solo mayores 10–29; antes "16.25" < "26.25" descartaba toda la cohorte sellada como 'parche viejo'. Parche no parseable => NaN => bloquea.
+export const patchKey = (v: string): number => { const p = v.split('.'); if (p.length < 2 || !/^\d{1,2}$/.test(p[0]) || !/^\d{1,2}$/.test(p[1])) return NaN; let a = Number(p[0]); if (a < 10 || a > 29) return NaN; if (a >= 20) a -= 10; return a * 100 + Number(p[1]); };
 
+export function validatePrereqOptions(o: PrereqOptions): void {
+  if (!Number.isFinite(o.cutoffMs) || o.cutoffMs <= 0) throw new Error('cutoff inválido');
+  if (!Number.isFinite(o.embargoMs) || o.embargoMs < 0) throw new Error('embargo inválido');
+  if (!Number.isFinite(patchKey(o.minPatch))) throw new Error('min-patch inválido');
+  if (!Number.isInteger(o.minSealed) || o.minSealed <= 0) throw new Error('min-sealed inválido');
+}
 export function checkSealedPrereqs(matches: MatchStub[], o: PrereqOptions): PrereqReport {
+  validatePrereqOptions(o);
   const blockers: string[] = [];
   const seen = new Map<string, number>(); let missing = 0;
   for (const m of matches) { if (!m.id || !Number.isFinite(m.ts) || m.ts <= 0 || !Number.isFinite(patchKey(m.patch))) { missing++; continue; } seen.set(m.id, (seen.get(m.id) ?? 0) + 1); }
@@ -66,6 +73,10 @@ function* walk(dir: string): Generator<string> { for (const e of fs.readdirSync(
 if (process.argv[1] && /sealed_prereq_check\.ts$/.test(process.argv[1])) {
   const dir = arg('dir', '.cache/ladder');
   const o: PrereqOptions = { cutoffMs: Date.parse(arg('cutoff', '2026-12-21T23:59:59Z')), embargoMs: Number(arg('embargo-hours', '24')) * 3600_000, minPatch: arg('min-patch', '26.25'), minSealed: Number(arg('min-sealed', '16000')) };
+  // Fail-closed: los parámetros preregistrados no se pueden cambiar desde la CLI (salvo --allow-nonprotocol, solo para pruebas; queda registrado).
+  try { validatePrereqOptions(o); } catch (e) { console.error(`BLOQUEADO: ${(e as Error).message}`); process.exit(1); }
+  const PROTO = o.cutoffMs === 1797897599000 && o.embargoMs === 24 * 3600_000 && o.minPatch === '26.25' && o.minSealed === 16000;
+  if (!PROTO && !process.argv.includes('--allow-nonprotocol')) { console.error('BLOQUEADO: parámetros distintos de los preregistrados (cutoff 2026-12-21T23:59:59Z, embargo 24 h, parche 26.25, 16000). Use --allow-nonprotocol solo para pruebas.'); process.exit(1); }
   if (!fs.existsSync(dir)) { console.error(`BLOCKED: no existe ${dir}`); process.exit(2); }
   const ms: MatchStub[] = [];
   for (const f of walk(dir)) {
