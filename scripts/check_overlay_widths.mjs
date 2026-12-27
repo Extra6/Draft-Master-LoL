@@ -1,0 +1,27 @@
+// Verifica, con datos DEMO (identificados por ?overlay=1), que cada pantalla del overlay no desborda horizontalmente
+// ni deja texto cortado en 340, 480, 768 y 1440 px. Uso: PORT=3111 node scripts/check_overlay_widths.mjs  (servidor en marcha)
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+const bin = process.env.CHROME_BIN || ['/ms-playwright/chromium_headless_shell-1247/chrome-headless-shell-linux64/chrome-headless-shell'].find((p) => fs.existsSync(p)) || 'chromium';
+const port = 9447, base = `http://localhost:${process.env.PORT || 3111}/`;
+const screens = ['?overlay=1', '?overlay=1&build=1', '?overlay=1&vs=1', '?overlay=1&idle=1', '?overlay=1&live=1', '?overlay=1&postgame=1', '?overlay=1&scout=1', '?overlay=1&scout=1&full=1'];
+const widths = [340, 480, 768, 1440];
+const chrome = spawn(bin, ['--headless=new', '--no-sandbox', '--disable-gpu', `--remote-debugging-port=${port}`, '--window-size=1440,900', '--user-data-dir=/tmp/chk_widths', 'about:blank'], { stdio: 'ignore' });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let ws, id = 0; const pending = new Map();
+for (let i = 0; i < 40 && !ws; i++) { try { const t = await (await fetch(`http://127.0.0.1:${port}/json`)).json(); const pg = t.find((x) => x.type === 'page'); if (pg) { ws = new WebSocket(pg.webSocketDebuggerUrl); await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; }); } } catch { ws = null; await sleep(250); } }
+ws.onmessage = (m) => { const d = JSON.parse(m.data); if (d.id && pending.has(d.id)) { pending.get(d.id)(d); pending.delete(d.id); } };
+const send = (method, params = {}) => new Promise((r) => { const i = ++id; pending.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
+const bad = []; let n = 0;
+for (const w of widths) {
+  await send('Emulation.setDeviceMetricsOverride', { width: w, height: 900, deviceScaleFactor: 1, mobile: false });
+  for (const s of screens) {
+    await send('Page.navigate', { url: base + s }); await sleep(3500);
+    const r = await send('Runtime.evaluate', { returnByValue: true, expression: `(() => { const de = document.documentElement; const over = []; for (const el of document.querySelectorAll('body *')) { const b = el.getBoundingClientRect(); if (b.width > 0 && (b.right > innerWidth + 1 || b.left < -1)) { const cs = getComputedStyle(el); if (cs.position !== 'fixed' && !el.closest('[class*=overflow-x-auto],[class*=overflow-auto]')) over.push(el.tagName + '.' + String(el.className).slice(0, 50)); } } return { sw: de.scrollWidth, iw: innerWidth, text: document.body.innerText.length, over: over.slice(0, 3) }; })()` });
+    const v = r.result?.result?.value; n++;
+    if (!v || v.sw > v.iw + 1 || v.text < 10 || v.over.length) bad.push(`${w}px ${s}: ${JSON.stringify(v)}`);
+  }
+}
+chrome.kill();
+if (bad.length) { console.log(`FAIL ${bad.length}/${n}`); bad.forEach((b) => console.log('  ' + b)); process.exit(1); }
+console.log(`PASS | overlay demo sin desborde horizontal ni pantalla vacía: ${n} combinaciones (${widths.join('/')} px × ${screens.length} pantallas)`);
