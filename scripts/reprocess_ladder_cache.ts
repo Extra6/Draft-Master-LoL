@@ -93,7 +93,11 @@ if (trainFrac > 0 && trainFrac < 1) {
   const stamped: { f: string; t: number }[] = [];
   for (const f of files) { try { const m = JSON.parse(fs.readFileSync(f, 'utf8')) as LadderMatch; const t = tsOf(m); if (t && patchMatches(patches, m.info?.gameVersion)) stamped.push({ f, t }); /* el corte 70/30 se hace dentro del parche pedido */ } catch { unreadable++; } }
   stamped.sort((a, b) => a.t - b.t);
-  const cutIdx = Math.floor(stamped.length * trainFrac), cutMs = stamped[cutIdx]?.t ?? 0;
+  // --cut-ms <epochMs>: corte temporal EXPLÍCITO (evaluación sellada): entrena solo con partidas ANTERIORES a ese instante.
+  // Sin él, el corte es el cuantil --train-frac (comportamiento histórico, sin cambios).
+  const explicitCut = Number(arg('cut-ms', '0')) || 0;
+  const cutIdx = explicitCut > 0 ? stamped.filter((x) => x.t < explicitCut).length : Math.floor(stamped.length * trainFrac);
+  const cutMs = explicitCut > 0 ? explicitCut : (stamped[cutIdx]?.t ?? 0);
   const trainFiles = stamped.slice(0, cutIdx).map((x) => x.f);
   function* loadTrain(): Generator<LadderMatch> { for (const f of trainFiles) { try { yield JSON.parse(fs.readFileSync(f, 'utf8')) as LadderMatch; } catch { /* ya contado */ } } }
   const now0 = Date.now();
@@ -105,7 +109,7 @@ if (trainFrac > 0 && trainFrac < 1) {
   fs.mkdirSync(outDir, { recursive: true });
   fs.writeFileSync(path.join(outDir, 'ladderMeta.json'), JSON.stringify(ot.meta));
   fs.writeFileSync(path.join(outDir, 'ladderRelations.json'), JSON.stringify(ot.relations));
-  fs.writeFileSync(path.join(outDir, 'cut.json'), JSON.stringify({ cutMs, trainMatches: rt.valid, trainFrac }));
+  fs.writeFileSync(path.join(outDir, 'cut.json'), JSON.stringify({ cutMs, trainMatches: rt.valid, trainFrac: explicitCut > 0 ? stamped.length ? cutIdx / stamped.length : 0 : trainFrac, explicitCut: explicitCut > 0 }));
   console.log(`Entrenamiento: ${rt.valid} partidas válidas anteriores a ${new Date(cutMs).toISOString()} → ${outDir}/ladderMeta.json (src/data intacto).`);
   console.log(`Backtest sin fuga:  $env:DM_LADDER_META_FILE="${path.join(outDir, 'ladderMeta.json')}"; npm run backtest:ladder -- --holdout-dir ${outDir}`);
   process.exit(0);

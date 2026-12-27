@@ -4,10 +4,10 @@ name: Evaluar el recomendador del overlay (picks reales de ganadores vs perdedor
 # Con shards>1 las partidas del motor se reparten en partes disjuntas que corren en paralelo y un job final las fusiona (IC combinado exacto).
 # Entrena la meta con el 70% más antiguo y prueba con el 30% más nuevo (sin fuga). No escribe nada en el repo.
 on:
-  # Se re-evalúa solo cada semana, cuando termina el refresco de los lunes (mismos parámetros por defecto que abajo).
-  workflow_run:
-    workflows: ['Actualizar datos de ladder']
-    types: [completed]
+  # DESACTIVADO a propósito (2026-12-27): antes se re-evaluaba solo tras cada refresco semanal usando el 30 % MÁS NUEVO de la caché.
+  # El refresco del lunes 2026-12-28 incorpora las partidas posteriores a 2026-12-21 que forman la cohorte SELLADA del modelo unificado
+  # (docs/sealed_eval_protocol.md); una corrida automática las habría usado como prueba y arruinado la evaluación de una sola vez.
+  # Solo manual (workflow_dispatch) hasta que la evaluación sellada esté ejecutada y registrada.
   workflow_dispatch:
     inputs:
       max:
@@ -37,7 +37,6 @@ on:
 jobs:
   plan:
     runs-on: ubuntu-latest
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     outputs:
       matrix: ${{ steps.m.outputs.matrix }}
       shards: ${{ steps.m.outputs.shards }}

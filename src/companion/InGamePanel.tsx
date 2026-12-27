@@ -36,7 +36,7 @@ export default function InGamePanel({ data, champions, role }: { data: LiveClien
   const enemyIds = (data.allPlayers ?? []).filter((p) => p.team && p.team !== myTeam).map((p) => toId(p.championName)).filter(Boolean);
   const tipLine = (tip: (typeof report.tips)[number]) => (tip.textKey ? t(tip.textKey as never, tip.textParams) : tip.text);
   return (
-    <div data-testid="overlay-ingame" className="space-y-4">
+    <div data-testid="overlay-ingame" className="mx-auto w-full max-w-3xl space-y-4">
       <Card>
         <div className="flex items-center justify-between gap-3">
           <div>

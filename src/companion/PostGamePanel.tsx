@@ -77,7 +77,7 @@ export default function PostGamePanel({
   ];
 
   return (
-    <div data-testid="overlay-postgame" className="space-y-3 tabular-nums">
+    <div data-testid="overlay-postgame" className="mx-auto w-full max-w-3xl space-y-3 tabular-nums">
       {/* Cabecera limpia de la partida */}
       <div className={`${CARD_CLASS} flex items-start justify-between gap-3`}>
         <div className="flex items-center gap-2.5 min-w-0">

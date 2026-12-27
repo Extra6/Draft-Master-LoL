@@ -17,6 +17,7 @@ for (const j of jobs) {
   const k = j.indexOf('='); const name = j.slice(0, k); const q = j.slice(k + 1);
   await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/${q}` });
   await sleep(Number(process.env.WAIT || 4000));
+  if (process.env.CLICK) { await send('Runtime.evaluate', { expression: `(() => { const el = document.querySelector(${JSON.stringify(process.env.CLICK)}); if (el) el.click(); })()` }); await sleep(Number(process.env.CLICK_WAIT || 1500)); }
   const r = await send('Page.captureScreenshot', { format: 'png' });
   fs.writeFileSync(`/tmp/shots/${name}.png`, Buffer.from(r.result.data, 'base64'));
   console.log('ok', name);
