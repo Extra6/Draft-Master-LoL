@@ -13,9 +13,10 @@ let seed = 987654321;
 const rnd = () => { seed ^= seed << 13; seed >>>= 0; seed ^= seed >>> 17; seed ^= seed << 5; seed >>>= 0; return seed / 4294967296; };
 const pick = <T,>(a: T[]): T => a[Math.floor(rnd() * a.length)];
 function junkFor(v: unknown): unknown[] {
-  if (typeof v === 'number') return [null, undefined, -1, 0, 1e12];
-  if (typeof v === 'string') return [null, undefined, ''];
-  return [null, undefined];
+  if (typeof v === 'number') return [null, undefined, -1, 0, 1e12, '12', '12abc', true, {}, []];
+  if (typeof v === 'string') return [null, undefined, '', 5, true, {}, []];
+  if (typeof v === 'boolean') return [null, 'true', 'false', 0, 1, {}];
+  return [null, undefined, 'x', 7, true];
 }
 function mutate(v: unknown, rate: number, isElement = false): unknown {
   if (!isElement && rnd() < rate) return pick(junkFor(v));
@@ -54,6 +55,16 @@ const cases: Case[] = [
   ['buildMatchDetail', () => buildMatchDetail(mutate(JSON.parse(JSON.stringify(MATCH)), 0.04 + rnd() * 0.1), mutate(JSON.parse(JSON.stringify(TIMELINE)), 0.04 + rnd() * 0.1), 1800)],
   ['normalizeGameflow', () => normalizeGameflow(mutate(JSON.parse(JSON.stringify(GAMEFLOW)), 0.04 + rnd() * 0.1) as never, 'p0', 'la2')],
 ];
+// Invariantes de TIPO sobre la salida del post-game: los campos numéricos son números finitos, win booleano, teamId ∈ {100,200}.
+function typeViolation(out: unknown): string | null {
+  const pg = (out as { pg?: { participants?: Array<Record<string, unknown>> } } | null)?.pg; if (!pg) return null;
+  for (const p of pg.participants ?? []) {
+    for (const k of ['kills', 'deaths', 'assists', 'cs', 'goldEarned', 'damageToChampions', 'visionScore']) if (typeof p[k] !== 'number' || !Number.isFinite(p[k] as number) || (p[k] as number) < 0) return `participante.${k}=${JSON.stringify(p[k])}`;
+    if (typeof p.win !== 'boolean') return `win=${JSON.stringify(p.win)}`;
+    if (p.teamId !== 100 && p.teamId !== 200) return `teamId=${JSON.stringify(p.teamId)}`;
+  }
+  return null;
+}
 const failures = new Map<string, number>();
 const note = (k: string) => failures.set(k, (failures.get(k) ?? 0) + 1);
 // sanidad: las entradas SIN mutar producen salida (el fuzz no es vacuo)
@@ -61,7 +72,7 @@ const base = normalizeRiotMatchToPostGame(MATCH as never, TIMELINE as never, 'p0
 if (!base || !normalizeGameflow(GAMEFLOW as never, 'p0', 'la2') || !buildMatchDetail(MATCH, TIMELINE, 1800)) { console.error('FAIL  fixtures base no producen salida (fuzz vacuo)'); process.exit(1); }
 seed = 987654321;
 for (const [name, fn] of cases) for (let i = 0; i < N; i++) {
-  try { const out = fn(); const bad = nonFinite(out); if (bad) note(`${name}: salida no finita ${bad.replace(/\[\d+\]/g, '[]').slice(0, 90)}`); }
+  try { const out = fn(); const tv = typeViolation(out); if (tv) note(`${name}: tipo inválido ${tv.slice(0, 60)}`); const bad = nonFinite(out); if (bad) note(`${name}: salida no finita ${bad.replace(/\[\d+\]/g, '[]').slice(0, 90)}`); }
   catch (e) { note(`${name}: lanza ${(e as Error).message.slice(0, 110)}`); }
 }
 if (!failures.size) { console.log(`PASS  fuzz de contratos externos (${cases.length} funciones × ${N} variantes)`); process.exit(0); }

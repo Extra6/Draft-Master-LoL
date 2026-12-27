@@ -8,6 +8,7 @@
 import type { Role } from '../types';
 import { lcuPositionToRole } from './lcuMapper';
 import { resolveDraftmasterChampionId } from '../utils/championNumericKeys';
+import { asNum, asStr, asRec, asRecs } from '../utils/externalData';
 
 export interface GameflowPlayer { puuid?: string; summonerName?: string; championId?: number; selectedPosition?: string; summonerInternalName?: string }
 export interface GameflowSession {
@@ -32,17 +33,20 @@ export function normalizeGameflow(
   region: string | null | undefined,
   dynamicKeyMap?: ReadonlyMap<number, string> | null,
 ): LiveGame | null {
-  const phase = s?.phase ?? '';
+  const phase = asStr(s?.phase) ?? '';
   if (!s || !['GameStart', 'InProgress', 'Reconnect'].includes(phase)) return null;
-  const one = s.gameData?.teamOne ?? [];
-  const two = s.gameData?.teamTwo ?? [];
+  const gd = asRec(s.gameData);
+  const one = asRecs(gd.teamOne) as unknown as GameflowPlayer[];
+  const two = asRecs(gd.teamTwo) as unknown as GameflowPlayer[];
   if (!one.length && !two.length) return null;
   const conv = (p: GameflowPlayer): LivePlayer | null => {
-    if (!p.puuid) return null;
-    const key = p.championId && p.championId > 0 ? p.championId : null;
+    const puuid = asStr(p.puuid);
+    if (!puuid) return null;
+    const ck = asNum(p.championId);
+    const key = ck !== undefined && ck > 0 ? ck : null;
     return {
-      puuid: p.puuid,
-      name: p.summonerName || p.summonerInternalName || '',
+      puuid,
+      name: asStr(p.summonerName) || asStr(p.summonerInternalName) || '',
       championId: key ? resolveDraftmasterChampionId({ numericKey: key, dynamicKeyMap }) : null,
       role: lcuPositionToRole(p.selectedPosition),
     };
@@ -55,7 +59,7 @@ export function normalizeGameflow(
   if (!iAmOne && !iAmTwo) return null;
   return {
     phase,
-    queueId: s.gameData?.queue?.id ?? null,
+    queueId: asNum(asRec(gd.queue).id) ?? null,
     region: region ? region.toUpperCase() : null,
     myPuuid: myPuuid as string,
     allies: iAmOne ? oneP : twoP,

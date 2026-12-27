@@ -2,19 +2,20 @@
  * Construye el MatchDetail (scoreboard completo, compras, habilidades, series, kills, wards) desde
  * Match-V5 + timeline. Puro y tolerante: cualquier campo ausente cae a 0/vacío.
  */
+import { asNum, isRec } from '../utils/externalData';
 import type { MatchDetail, MatchDetailKill, MatchDetailPerks, MatchDetailPlayer, MatchDetailPurchase, MatchDetailSeries, MatchDetailWard } from './matchDetailTypes';
 
 type Rec = Record<string, unknown>;
-const num = (v: unknown, d = 0): number => (typeof v === 'number' && Number.isFinite(v) ? v : d);
-const rec = (v: unknown): Rec => (v && typeof v === 'object' ? (v as Rec) : {});
+const num = (v: unknown, d = 0): number => asNum(v) ?? d;
+const rec = (v: unknown): Rec => (isRec(v) ? v : {});
 
 function parsePerks(p: Rec): MatchDetailPerks | null {
   const perks = rec(p.perks);
-  const styles = Array.isArray(perks.styles) ? (perks.styles as Rec[]) : [];
+  const styles = Array.isArray(perks.styles) ? (perks.styles as unknown[]).filter(isRec) : [];
   if (styles.length === 0) return null;
   const primary = styles.find((s) => s.description === 'primaryStyle') ?? styles[0];
   const sub = styles.find((s) => s.description === 'subStyle') ?? styles[1];
-  const sel = (s?: Rec) => (Array.isArray(s?.selections) ? (s!.selections as Rec[]).map((x) => num(x.perk)).filter((x) => x > 0) : []);
+  const sel = (s?: Rec) => (Array.isArray(s?.selections) ? (s!.selections as unknown[]).filter(isRec).map((x) => num(x.perk)).filter((x) => x > 0) : []);
   const sp = rec(perks.statPerks);
   return {
     primaryStyle: num(primary?.style),
@@ -26,7 +27,7 @@ function parsePerks(p: Rec): MatchDetailPerks | null {
 
 export function buildMatchDetail(matchDto: unknown, timelineDto: unknown, dur: number): MatchDetail | null {
   const info = rec(rec(matchDto).info);
-  const parts = Array.isArray(info.participants) ? (info.participants as Rec[]) : [];
+  const parts = Array.isArray(info.participants) ? (info.participants as unknown[]).filter(isRec) : [];
   if (parts.length === 0) return null;
   const minutes = Math.max(1, dur / 60);
 
@@ -35,7 +36,7 @@ export function buildMatchDetail(matchDto: unknown, timelineDto: unknown, dur: n
 
   // Timeline
   const tl = rec(timelineDto);
-  const rawFrames = (Array.isArray(rec(tl.info).frames) ? rec(tl.info).frames : Array.isArray(tl.frames) ? tl.frames : []) as Rec[];
+  const rawFrames = ((Array.isArray(rec(tl.info).frames) ? rec(tl.info).frames : Array.isArray(tl.frames) ? tl.frames : []) as unknown[]).filter(isRec);
   const purchases: MatchDetailPurchase[] = [];
   const kills: MatchDetailKill[] = [];
   const wards: MatchDetailWard[] = [];
@@ -55,7 +56,7 @@ export function buildMatchDetail(matchDto: unknown, timelineDto: unknown, dur: n
       s.gold[idx] = num(fr.totalGold); s.xp[idx] = num(fr.xp); s.level[idx] = num(fr.level, 1);
       s.cs[idx] = num(fr.minionsKilled) + num(fr.jungleMinionsKilled);
     }
-    const evs = Array.isArray(f.events) ? (f.events as Rec[]) : [];
+    const evs = Array.isArray(f.events) ? (f.events as unknown[]).filter(isRec) : [];
     for (const e of evs) {
       const type = String(e.type ?? ''); const ts = num(e.timestamp);
       const pid = num(e.participantId);
@@ -98,7 +99,7 @@ export function buildMatchDetail(matchDto: unknown, timelineDto: unknown, dur: n
       summonerName: String(p.riotIdGameName || p.summonerName || ''),
       tagLine: typeof p.riotIdTagline === 'string' ? p.riotIdTagline : undefined,
       puuid: typeof p.puuid === 'string' ? p.puuid : undefined,
-      win: Boolean(p.win), level: num(p.champLevel, 1),
+      win: p.win === true, level: num(p.champLevel, 1),
       kills: num(p.kills), deaths: num(p.deaths), assists: num(p.assists),
       cs, csPerMin: Math.round((cs / minutes) * 10) / 10,
       goldEarned: num(p.goldEarned),

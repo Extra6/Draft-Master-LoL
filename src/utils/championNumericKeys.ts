@@ -229,7 +229,7 @@ const RIOT_NAME_ALIASES: Record<string, string> = {
 
 export function resolveDraftmasterChampionId(params: {
   numericKey?: number | string | null;
-  riotChampionName?: string | null;
+  riotChampionName?: unknown;
   dynamicKeyMap?: ReadonlyMap<number, string> | null;
 }): string | null {
   const num =
@@ -246,7 +246,7 @@ export function resolveDraftmasterChampionId(params: {
     if (fromStatic) return fromStatic;
   }
 
-  const rawName = params.riotChampionName?.trim();
+  const rawName = typeof params.riotChampionName === 'string' ? params.riotChampionName.trim() : undefined;
   if (rawName) {
     const lower = rawName.toLowerCase();
     const compact = lower.replace(/[^a-z0-9]/g, '');

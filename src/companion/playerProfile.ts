@@ -114,9 +114,9 @@ export interface PlayerProfile {
 
 export const EMPTY_PROFILE: PlayerProfile = { champions: {}, recent: [], preferredRoles: [], hasData: false };
 
-export function laneToRole(lane?: string, role?: string): Role | null {
-  const l = (lane || '').toUpperCase();
-  const r = (role || '').toUpperCase();
+export function laneToRole(lane?: unknown, role?: unknown): Role | null {
+  const l = (typeof lane === 'string' ? lane : '').toUpperCase();
+  const r = (typeof role === 'string' ? role : '').toUpperCase();
   if (l === 'TOP') return 'TOP';
   if (l === 'JUNGLE') return 'JUNGLE';
   if (l === 'MIDDLE' || l === 'MID') return 'MID';

@@ -56,6 +56,12 @@ try {
     else if (roll < 0.12) { await send('Input.insertText', { text: ['a', 'Ahri', 'zz', "K'Sante", ' '][Math.floor(rnd() * 5)] }); }
     else { for (const t of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type: t, x, y, button: 'left', clickCount: 1 }); clicks++; }
     await sleep(120);
+    if (s % 10 === 0) {
+      // Invariantes funcionales: la UI nunca muestra valores rotos ni desborda horizontalmente (estado correcto, no solo "sin excepciones").
+      const inv = await ev(`(()=>{const t=document.body?document.body.innerText:'';const m=t.match(/\\bNaN\\b|\\bundefined\\b|\\[object Object\\]|\\bInfinity\\b/);return{bad:m?m[0]:null,ctx:m?t.slice(Math.max(0,m.index-30),m.index+30):'',over:document.documentElement.scrollWidth>innerWidth+1,sw:document.documentElement.scrollWidth,iw:innerWidth}})()`);
+      if (inv?.bad) errors.push(`Invariante: texto roto "${inv.bad}" visible tras el paso ${s}: …${String(inv.ctx).replace(/\s+/g, ' ')}…`);
+      if (inv?.over) errors.push(`Invariante: desborde horizontal (${inv.sw}>${inv.iw}) tras el paso ${s}`);
+    }
     if (s % 25 === 0) {
       const alive = await ev(`document.body && document.body.innerText.trim().length > 20`);
       if (!alive) errors.push(`Pantalla en blanco tras el paso ${s}`);

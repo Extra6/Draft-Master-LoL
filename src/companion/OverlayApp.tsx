@@ -910,7 +910,8 @@ export default function OverlayApp() {
             <ScoutingPanel game={game} champions={champions} demo={demo} fetcher={demo ? async (p) => demoScoutData(p.puuid) : undefined} />
           )}
 
-          {live && <InGamePanel data={live} champions={champions} role={(game as { me?: { role?: Role | null } } | null)?.me?.role ?? state?.myRole ?? null} />}
+          {/* Invariante: el panel en vivo y el post-game son estados incompatibles; el post-game visible tiene precedencia sobre señales en vivo antiguas. */}
+          {live && !(postGame && !game && !state) && <InGamePanel data={live} champions={champions} role={(game as { me?: { role?: Role | null } } | null)?.me?.role ?? state?.myRole ?? null} />}
 
           {postGame && !game && !state && (
             <PostGamePanel

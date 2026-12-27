@@ -76,8 +76,8 @@ export interface CompanionState {
 
 const ROLES: Role[] = ['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'];
 
-export function lcuPositionToRole(pos: string | undefined | null): Role | null {
-  switch ((pos || '').toLowerCase()) {
+export function lcuPositionToRole(pos: unknown): Role | null {
+  switch ((typeof pos === 'string' ? pos : '').toLowerCase()) {
     case 'top': return 'TOP';
     case 'jungle': return 'JUNGLE';
     case 'middle': case 'mid': return 'MID';

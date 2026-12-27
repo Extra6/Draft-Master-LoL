@@ -24,7 +24,7 @@ import {
 import { setupAutoUpdate, type UpdateState } from './updater';
 import { applyItemSet, applyRunePage, requesterFor } from '../../src/companion/buildImportLcu';
 import { watchChampSelect, fetchLiveClientData, discoverCredentials, type LcuStatus } from '../../src/companion/lcuClient';
-import { stepLiveSignal, initialLiveSignal } from '../../src/companion/liveSignal';
+import { stepLiveSignal, initialLiveSignal, markGameEnded } from '../../src/companion/liveSignal';
 import type { LcuSession } from '../../src/companion/lcuMapper';
 
 const WEB_ROOT = path.join(__dirname, '..', 'web');
@@ -421,7 +421,7 @@ if (!gotLock) { app.quit(); } else {
       800,
       (p) => { lastProfile = p; send('companion:profile', p); },
       (g) => { const wasGame = Boolean(lastGame); lastGame = g; send('companion:game', g); if (Boolean(g) !== wasGame) updater?.onBusyChanged(isDraftOrGameActive()); if (settings.autoShowOverlay && lastStatus !== 'CHAMP_SELECT') { if (g) showOverlay(true); else if (!lastPostGame) overlay?.hide(); } },
-      (pg) => { lastPostGame = pg; send('companion:postgame', pg); if (pg && lastLive) { liveSignal = initialLiveSignal(); lastLive = null; send('companion:live', null); } // terminó la partida: el panel en vivo no convive con el post-game
+      (pg) => { lastPostGame = pg; send('companion:postgame', pg); if (pg) { liveSignal = markGameEnded(liveSignal); if (lastLive) { lastLive = null; send('companion:live', null); } } // terminó la partida: el panel en vivo no convive con el post-game
         if (settings.autoShowOverlay && lastStatus !== 'CHAMP_SELECT' && pg) showOverlay(true); },
     ).stop;
 
@@ -431,10 +431,11 @@ if (!gotLock) { app.quit(); } else {
     const pollLive = async () => {
       if (quitting) return;
       try {
+        const epoch = liveSignal.epoch; // si el post-game llega mientras esta petición vuela, su resultado es de la partida anterior y se descarta
         const live = await fetchLiveClientData();
         // Un fallo suelto del puerto 2999 no borra los datos en vivo (ver liveSignal.ts).
         // gameActive=true siempre: `lastGame` cae a null con la misma carga que hace fallar al puerto 2999 (revisión independiente), así que no sirve de atajo.
-        const r = stepLiveSignal(liveSignal, live, true);
+        const r = stepLiveSignal(liveSignal, live, true, 3, epoch);
         liveSignal = r.state;
         if (r.publish) { lastLive = r.value; send('companion:live', r.value); }
       } finally { if (!quitting) liveTimer = setTimeout(pollLive, 2000); }
