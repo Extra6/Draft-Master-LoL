@@ -12,6 +12,7 @@ import {
 
 import { SafeImg } from './SafeImg';
 import { roleLabel } from './overlayHelpers';
+import { CARD_CLASS, SectionTitle } from './ui';
 
 type PostGameTab = 'SUMMARY' | 'PHASES' | 'DEATHS' | 'PATTERNS';
 
@@ -78,7 +79,7 @@ export default function PostGamePanel({
   return (
     <div data-testid="overlay-postgame" className="space-y-3 tabular-nums">
       {/* Cabecera limpia de la partida */}
-      <div className="flex items-start justify-between gap-2 pb-2 border-b border-white/10">
+      <div className={`${CARD_CLASS} flex items-start justify-between gap-3`}>
         <div className="flex items-center gap-2.5 min-w-0">
           {myChamp ? (
             <SafeImg
@@ -147,7 +148,7 @@ export default function PostGamePanel({
         role="tablist"
         aria-label={t('overlay.post.title')}
         data-testid="postgame-tabs"
-        className="grid grid-cols-4 gap-1 p-1 rounded-lg bg-white/5 border border-white/10"
+        className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-white/[0.04] border border-white/10"
       >
         {tabs.map((item) => {
           const active = tab === item.id;
@@ -159,10 +160,10 @@ export default function PostGamePanel({
               aria-selected={active}
               data-testid={`postgame-tab-${item.id.toLowerCase()}`}
               onClick={() => setTab(item.id)}
-              className={`px-2 py-1.5 text-[11px] font-medium rounded whitespace-nowrap shrink-0 transition-colors ${
+              className={`px-2 py-2 text-[12px] font-semibold rounded-lg whitespace-nowrap shrink-0 transition-colors ${
                 active
-                  ? 'bg-lo-gold/20 text-lo-gold border border-lo-gold/40'
-                  : 'text-lo-silver hover:text-lo-beige border border-transparent'
+                  ? 'bg-lo-gold text-[#14131f]'
+                  : 'text-lo-silver hover:text-lo-beige'
               }`}
             >
               {item.label}
@@ -180,24 +181,37 @@ export default function PostGamePanel({
       {/* TAB 1: RESUMEN DE MAYOR IMPACTO */}
       {tab === 'SUMMARY' && (
         <div className="space-y-3">
-          <div data-testid="postgame-focus" className="rounded-lg border border-lo-gold/30 bg-lo-gold/[0.06] p-2.5 space-y-1">
-            <div className="text-[11px] font-semibold text-lo-gold">{t('overlay.post.focus')}</div>
+          <div data-testid="postgame-kpis" className="grid grid-cols-4 gap-2">
+            {([
+              [t('overlay.post.lane14'), signed(analysis.laning.goldDiffAt14), analysis.laning.goldDiffAt14 == null ? 'text-lo-beige' : analysis.laning.goldDiffAt14 >= 150 ? 'text-emerald-300' : analysis.laning.goldDiffAt14 <= -150 ? 'text-rose-300' : 'text-lo-beige'],
+              [t('overlay.post.damage'), `${analysis.fundamentals.damageSharePct}%`, 'text-lo-beige'],
+              [t('overlay.post.farm'), `${analysis.fundamentals.csPerMin}/m`, 'text-lo-beige'],
+              [t('overlay.post.vision'), `${analysis.fundamentals.visionPerMin}/m`, 'text-lo-beige'],
+            ] as const).map(([label, value, tone]) => (
+              <div key={label} className="rounded-xl border border-white/10 bg-white/[0.04] px-2.5 py-2">
+                <div className="text-[9.5px] font-semibold uppercase tracking-wider text-lo-silver truncate">{label}</div>
+                <div className={`text-[17px] font-bold leading-tight ${tone}`}>{value}</div>
+              </div>
+            ))}
+          </div>
+          <div data-testid="postgame-focus" className="rounded-2xl border border-lo-gold/35 bg-lo-gold/[0.07] p-3.5 space-y-1.5">
+            <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-lo-goldtext">{t('overlay.post.focus')}</div>
             {analysis.topActionablePriority.slice(0, 1).map((p) => (
               <div key={p.id} className="space-y-1">
-                <div className="text-[12px] font-semibold text-lo-beige">{p.title}</div>
-                <p className="text-[11px] text-lo-silver leading-snug">{p.nextGameAction}</p>
+                <div className="text-[14px] font-bold text-lo-beige">{p.title}</div>
+                <p className="text-[12px] text-lo-silver leading-relaxed">{p.nextGameAction}</p>
               </div>
             ))}
           </div>
 
-          <div data-testid="postgame-mistakes" className="space-y-1.5 pt-1 border-t border-white/10">
-            <div className="text-[11px] font-semibold text-lo-red">{t('overlay.post.mistakes')}</div>
+          <div data-testid="postgame-mistakes" className={`${CARD_CLASS} !p-3.5 space-y-2 border-l-2 border-l-rose-400/60`}>
+            <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-rose-300">{t('overlay.post.mistakes')}</div>
             {analysis.keyMistakes.length === 0 ? (
               <div className="text-[11px] text-lo-silver">{t('overlay.post.noMistakes')}</div>
             ) : (
-              <ul className="space-y-1.5">
+              <ul className="space-y-2">
                 {analysis.keyMistakes.map((m) => (
-                  <li key={m.id} className="text-[11px] leading-snug">
+                  <li key={m.id} className="text-[12px] leading-snug">
                     <div className="font-semibold text-lo-beige">{m.title}</div>
                     <div className="text-lo-silver">{m.detail}</div>
                   </li>
@@ -206,14 +220,14 @@ export default function PostGamePanel({
             )}
           </div>
 
-          <div data-testid="postgame-strengths" className="space-y-1.5 pt-2 border-t border-white/10">
-            <div className="text-[11px] font-semibold text-emerald-300">{t('overlay.post.strengths')}</div>
+          <div data-testid="postgame-strengths" className={`${CARD_CLASS} !p-3.5 space-y-2 border-l-2 border-l-emerald-400/60`}>
+            <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-emerald-300">{t('overlay.post.strengths')}</div>
             {analysis.keyStrengths.length === 0 ? (
               <div className="text-[11px] text-lo-silver">{t('overlay.post.noStrengths')}</div>
             ) : (
-              <ul className="space-y-1.5">
+              <ul className="space-y-2">
                 {analysis.keyStrengths.map((s) => (
-                  <li key={s.id} className="text-[11px] leading-snug">
+                  <li key={s.id} className="text-[12px] leading-snug">
                     <div className="font-semibold text-lo-beige">{s.title}</div>
                     <div className="text-lo-silver">{s.detail}</div>
                   </li>
@@ -222,24 +236,6 @@ export default function PostGamePanel({
             )}
           </div>
 
-          <div className="grid grid-cols-4 gap-2 pt-2 border-t border-white/10 text-[11px]">
-            <div>
-              <div className="text-lo-silver">{t('overlay.post.lane14')}</div>
-              <div className="font-semibold text-lo-beige">{signed(analysis.laning.goldDiffAt14)}</div>
-            </div>
-            <div>
-              <div className="text-lo-silver">{t('overlay.post.damage')}</div>
-              <div className="font-semibold text-lo-beige">{analysis.fundamentals.damageSharePct}%</div>
-            </div>
-            <div>
-              <div className="text-lo-silver">{t('overlay.post.farm')}</div>
-              <div className="font-semibold text-lo-beige">{analysis.fundamentals.csPerMin}/m</div>
-            </div>
-            <div>
-              <div className="text-lo-silver">{t('overlay.post.vision')}</div>
-              <div className="font-semibold text-lo-beige">{analysis.fundamentals.visionPerMin}/m</div>
-            </div>
-          </div>
         </div>
       )}
 

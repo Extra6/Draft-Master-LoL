@@ -5,6 +5,7 @@ import { itemIconUrl, loadItemCatalog, type ItemCatalog } from '../builds/itemCa
 import { ladderOrdersFor, loadLadderOrders } from '../utils/ladderOrders';
 import type { OrdersEntry } from '../ladder/orders';
 import { SafeImg } from './SafeImg';
+import { CARD_CLASS } from './ui';
 
 const fmtMin = (m: number) => {
   if (!Number.isFinite(m) || m < 0) return '0:00';
@@ -27,23 +28,23 @@ export default function OverlayOrders({ champ, role }: { champ: string; role: Ro
 /** Vista pura (sin efectos): recibe el orden ya resuelto. */
 export function OrdersView({ entry: e, ready, items }: { entry: OrdersEntry | null; ready: boolean; items: ItemCatalog | null }) {
   const { t } = useTranslation();
-  const icon = (id: number, size = 26) => items
+  const icon = (id: number, size = 40) => items
     ? <SafeImg src={itemIconUrl(items.version, String(id))} alt={items.items.find((i) => String(i.id) === String(id))?.name ?? String(id)} title={items.items.find((i) => String(i.id) === String(id))?.name ?? String(id)} width={size} height={size} className="rounded border border-white/20" />
     : <span className="inline-block rounded border border-white/10 bg-white/10" style={{ width: size, height: size }} />;
-  if (!e) return <div data-testid="overlay-orders-nodata" className="text-[10px] text-lo-silver/70 rounded border border-white/10 bg-black/30 px-1.5 py-1">{ready ? t('ovl.orders.nodata') : t('ovl.vs.loading')}</div>;
+  if (!e) return <div data-testid="overlay-orders-nodata" className="text-[12px] text-lo-silver/80 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5">{ready ? t('ovl.orders.nodata') : t('ovl.vs.loading')}</div>;
   const hasBuy = e.items.length > 0 || !!e.start;
   const hasSkills = !!(e.max || e.seq);
-  if (!hasBuy && !hasSkills) return <div data-testid="overlay-orders-nodata" className="text-[10px] text-lo-silver/70 rounded border border-white/10 bg-black/30 px-1.5 py-1">{t('ovl.orders.nodata')}</div>;
+  if (!hasBuy && !hasSkills) return <div data-testid="overlay-orders-nodata" className="text-[12px] text-lo-silver/80 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5">{t('ovl.orders.nodata')}</div>;
   return (
-    <div data-testid="overlay-orders" className="space-y-1.5 rounded border border-white/10 bg-black/30 p-1.5">
+    <div data-testid="overlay-orders" className={`${CARD_CLASS} space-y-4`}>
       {hasBuy && (
         <div data-testid="overlay-orders-buy">
-          <div className="flex items-baseline justify-between"><span className="text-[11px] font-bold text-lo-gold uppercase">{t('ovl.orders.buy')}</span><span className="text-[9px] text-lo-silver/60">{t('ovl.orders.n', { n: e.n })}</span></div>
-          <div className="flex flex-wrap items-start gap-1 mt-0.5">
+          <div className="flex items-baseline justify-between"><span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-lo-silver">{t('ovl.orders.buy')}</span><span className="text-[9px] text-lo-silver/60">{t('ovl.orders.n', { n: e.n })}</span></div>
+          <div className="flex flex-wrap items-start gap-2 mt-2">
             {e.start && <div className="flex flex-col items-center" title={t('ovl.orders.start')}><div className="flex gap-0.5">{e.start.ids.map((id, i) => <span key={`${id}-${i}`}>{icon(id)}</span>)}</div><span className="text-[9px] text-lo-silver/60">{t('ovl.orders.startShort')}</span></div>}
             {e.items.map((i, k) => (
               <div key={i.id} className="flex flex-col items-center" title={t('ovl.orders.itemTip', { pct: i.pct, min: fmtMin(i.min) })}>
-                {icon(i.id)}<span className="text-[9px] tabular-nums text-lo-silver/70">{k + 1}·{fmtMin(i.min)}</span>
+                {icon(i.id)}<span className="text-[10px] tabular-nums text-lo-silver">{k + 1}·{fmtMin(i.min)}</span>
               </div>
             ))}
           </div>
@@ -51,7 +52,7 @@ export function OrdersView({ entry: e, ready, items }: { entry: OrdersEntry | nu
       )}
       {hasSkills && (
         <div data-testid="overlay-orders-skills">
-          <div className="text-[11px] font-bold text-lo-gold uppercase">{t('ovl.orders.skills')}</div>
+          <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-lo-silver">{t('ovl.orders.skills')}</div>
           {e.max && (
             <div className="flex items-center gap-1 mt-0.5" title={t('ovl.orders.maxTip', { pct: e.max.pct })}>
               <span className="text-[9px] text-lo-silver/60">{t('ovl.orders.max')}</span>

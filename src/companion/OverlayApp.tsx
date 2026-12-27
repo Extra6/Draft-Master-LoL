@@ -458,6 +458,7 @@ export default function OverlayApp() {
   const demoPost = demo && demoParams.get('postgame') === '1';
   const demoLive = demo && demoParams.get('live') === '1';
   const demoBuild = demo && demoParams.get('build') === '1';
+  const demoVs = demo && demoParams.get('vs') === '1';
   const demoIdle = demo && demoParams.get('idle') === '1'; // sin cliente ni draft: muestra la tarjeta de bienvenida
   const { champs: champions, failed: champsFailed, retry: retryChamps } = useChampions();
   const wide = useWideLayout();
@@ -730,7 +731,7 @@ export default function OverlayApp() {
     }
   }, [draftKey, bansOpen, champions, cfg.bans, champ, t, relReady, cfg.recommendMode]);
   const banRecs = banRecResult.recs;
-  const [tab, setTab] = useState<'auto' | 'draft' | 'vs' | 'build'>(demoBuild ? 'build' : 'auto');
+  const [tab, setTab] = useState<'auto' | 'draft' | 'vs' | 'build'>(demoBuild ? 'build' : demoVs ? 'vs' : 'auto');
   const update = useUpdateState();
   const [gameTab, setGameTab] = useState<'lane' | 'scout'>('lane');
   const getDiagnostic = useCallback(async (): Promise<DiagnosticInput> => {

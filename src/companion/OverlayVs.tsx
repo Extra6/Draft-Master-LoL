@@ -2,7 +2,7 @@ import { memo, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from '../i18n';
 import type { Champion, Role } from '../types';
 import { ladderMatchupView, loadLadderRelations } from '../utils/ladderRelations';
-import { SafeImg } from './SafeImg';
+import { CARD_CLASS, Portrait } from './ui';
 
 /** Muestra mínima de partidas reales para mostrar un winrate de enfrentamiento sin atenuarlo. */
 export const VS_MIN_RAW = 20;
@@ -31,10 +31,10 @@ export const vsTone = (c: VsCell): string => {
 
 interface Row { id: string; role: Role; isMe: boolean }
 
-function Icon({ champ, size }: { champ?: Champion; size: number }) {
-  if (!champ) return <div style={{ width: size, height: size }} className="rounded bg-white/10 border border-white/10" />;
-  return <SafeImg src={champ.image} alt={champ.name} width={size} height={size} className="rounded border border-white/20" />;
-}
+const Icon = ({ champ, size }: { champ?: Champion; size: number }) => <Portrait champ={champ} size={size} />;
+
+/** Fondo de celda según el winrate (más intenso cuanto más lejos de 50 %); atenuado si la muestra es escasa. */
+const vsBg = (c: VsCell): string => (c.winRate == null ? 'bg-white/[0.02]' : c.winRate >= 55 ? 'bg-emerald-400/20' : c.winRate >= 52 ? 'bg-emerald-400/10' : c.winRate <= 45 ? 'bg-rose-400/20' : c.winRate <= 48 ? 'bg-rose-400/10' : 'bg-white/[0.04]');
 
 /**
  * Al terminar el draft: winrate de cada campeón aliado contra cada campeón enemigo, específicamente (ladder Diamante 4+).
@@ -47,24 +47,24 @@ const OverlayVs = memo(function OverlayVs({ allies, enemyIds, champ }: { allies:
   const cells = useMemo(() => allies.map((a) => enemyIds.map((e) => vsCell(a.id, a.role, e))), [allies, enemyIds, ready]); // eslint-disable-line react-hooks/exhaustive-deps
   const any = cells.some((r) => r.some((c) => c.winRate != null));
   return (
-    <div data-testid="overlay-vs" className="rounded border border-white/10 bg-black/30 p-1.5">
-      <div className="flex items-baseline justify-between mb-1">
-        <span className="text-[11px] font-bold text-lo-gold uppercase">{t('ovl.vs.title')}</span>
-        <span className="text-[9px] text-lo-silver/60">{t('ovl.vs.legend')}</span>
+    <div data-testid="overlay-vs" className={CARD_CLASS}>
+      <div className="flex items-baseline justify-between gap-3 mb-3">
+        <span className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-lo-silver"><span aria-hidden className="h-3.5 w-1 rounded-full bg-lo-gold" />{t('ovl.vs.title')}</span>
+        <span className="text-[10px] text-lo-silver/60 text-right">{t('ovl.vs.legend')}</span>
       </div>
-      <table className="w-full border-separate" style={{ borderSpacing: '2px' }}>
+      <table className="w-full border-separate" style={{ borderSpacing: '4px' }}>
         <thead>
           <tr>
-            <th />
-            {enemyIds.map((e, i) => <th key={`${e}-${i}`} className="font-normal"><span className="inline-block" title={champ(e)?.name ?? e}><Icon champ={champ(e)} size={24} /></span></th>)}
+            <th className="w-11" />
+            {enemyIds.map((e, i) => <th key={`${e}-${i}`} className="font-normal"><span className="inline-block" title={champ(e)?.name ?? e}><Icon champ={champ(e)} size={36} /></span></th>)}
           </tr>
         </thead>
         <tbody>
           {allies.map((a, ri) => (
-            <tr key={`${a.id}-${a.role}`} data-testid={a.isMe ? 'overlay-vs-me' : undefined} className={a.isMe ? 'bg-lo-gold/10' : undefined}>
-              <td className="pr-1"><span className="inline-block align-middle" title={champ(a.id)?.name ?? a.id}><Icon champ={champ(a.id)} size={24} /></span></td>
+            <tr key={`${a.id}-${a.role}`} data-testid={a.isMe ? 'overlay-vs-me' : undefined} className={a.isMe ? 'bg-lo-gold/10 outline outline-1 outline-lo-gold/40 rounded-lg' : undefined}>
+              <td className="pr-1.5"><span className="inline-block align-middle" title={champ(a.id)?.name ?? a.id}><Icon champ={champ(a.id)} size={36} /></span></td>
               {cells[ri].map((c, ci) => (
-                <td key={ci} className={`text-center tabular-nums text-[11px] ${vsTone(c)}`} title={c.winRate == null ? t('ovl.vs.nodata') : t('ovl.vs.tip', { n: c.raw })}>
+                <td key={ci} className={`text-center tabular-nums text-[14px] font-semibold rounded-lg ${vsBg(c)} ${vsTone(c)}`} title={c.winRate == null ? t('ovl.vs.nodata') : t('ovl.vs.tip', { n: c.raw })}>
                   {c.winRate == null ? '–' : `${Math.round(c.winRate)}%`}
                 </td>
               ))}
@@ -72,7 +72,7 @@ const OverlayVs = memo(function OverlayVs({ allies, enemyIds, champ }: { allies:
           ))}
         </tbody>
       </table>
-      {!any && <div className="text-[10px] text-lo-silver/70 mt-1">{ready ? t('ovl.vs.empty') : t('ovl.vs.loading')}</div>}
+      {!any && <div className="text-[11px] text-lo-silver/70 mt-2">{ready ? t('ovl.vs.empty') : t('ovl.vs.loading')}</div>}
     </div>
   );
 });

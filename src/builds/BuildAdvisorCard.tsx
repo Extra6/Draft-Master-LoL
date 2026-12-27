@@ -32,8 +32,8 @@ export default function BuildAdvisorCard({ champion, role, enemies, catalog: inj
           : t('ovl.state.SIN_BUILD_FIABLE');
   const needKey = (n: ItemNeed) => `build.need.${n}` as TranslationKey;
   return (
-    <div data-testid="build-advisor" className="rounded-xl border border-lo-gold/25 bg-black/30 p-3 space-y-2">
-      <div className="flex items-center justify-between gap-2 text-[10px] font-mono uppercase text-lo-gold font-bold">
+    <div data-testid="build-advisor" className="rounded-2xl border border-white/10 bg-gradient-to-b from-white/[0.055] to-white/[0.02] p-4 space-y-3 shadow-[0_8px_24px_-12px_rgba(0,0,0,0.6)]">
+      <div className="flex items-center justify-between gap-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-lo-goldtext">
         <span>{t('build.title')} · {champion}{advice ? ` · ${t('build.patch', { v: advice.patch })}` : ''}</span>
         <span data-testid={`build-advisor-state-${src.state}`} className={`text-[9px] rounded border px-1.5 py-0.5 font-normal ${stateClass}`}>{stateLabel}</span>
       </div>
@@ -46,12 +46,12 @@ export default function BuildAdvisorCard({ champion, role, enemies, catalog: inj
         </div>
       )}
       {!advice && <div className="text-[11px] text-lo-silver">{failed ? t('build.unavailable') : t('build.loading')}</div>}
-      {advice && advice.needs.length === 0 && <div className="text-[11px] text-lo-beige/85">{t('build.noNeeds')}</div>}
+      {advice && advice.needs.length === 0 && <div className="text-[12px] text-lo-beige/85">{t('build.noNeeds')}</div>}
       {advice?.needs.map((n) => {
         const alts = advice.alternatives[n.need] ?? [];
         const shown = compact ? alts.slice(0, 1) : alts;
         return (
-          <div key={n.need} data-testid={`build-need-${n.need}`} className="text-[11px] leading-snug">
+          <div key={n.need} data-testid={`build-need-${n.need}`} className="text-[12px] leading-snug">
             <div>
               <span className="text-lo-gold font-bold">{t(needKey(n.need))}</span>
               <span className={`ml-1 text-[9px] uppercase ${PROV_STYLE[n.provenance]}`}>[{t(n.provenance === 'DATA' ? 'coach.prov.DATA' : 'coach.prov.READING')}]</span>
