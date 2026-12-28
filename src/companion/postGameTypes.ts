@@ -54,8 +54,10 @@ export interface PostGameTeamStats {
 
 export interface PostGameFrameParticipant {
   totalGold: number;
-  xp: number;
-  level: number;
+  /** Ausente si la fuente no lo informó o venía ilegible (no se inventa 0). */
+  xp?: number;
+  /** Ausente si la fuente no lo informó o venía ilegible (no se inventa nivel 1). */
+  level?: number;
   minionsKilled: number;
   jungleMinionsKilled: number;
 }

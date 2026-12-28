@@ -24,3 +24,21 @@ export const asRec = (v: unknown): Rec => (isRec(v) ? v : {});
 /** Arreglo de objetos; lo que no sea arreglo → []; elementos no-objeto → se omiten (sin reindexar: usar `asArr` si importa la posición). */
 export const asRecs = (v: unknown): Rec[] => (Array.isArray(v) ? v.filter(isRec) : []);
 export const asArr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+
+/**
+ * Lector de contadores con contrato explícito. Distingue tres casos que NO deben confundirse:
+ *  - ausente (`undefined`/`null`): la fuente no informa el campo ⇒ 0 por contrato (Riot/LCU omiten contadores en cero en algunos endpoints);
+ *  - valor legítimo (incluido 0);
+ *  - presente pero inválido (texto no numérico, negativo, objeto…): se registra en `bad` y quien lo use rechaza el objeto, en vez de
+ *    mostrar un 0 que no vino de la fuente.
+ */
+export function countReader() {
+  const bad: string[] = [];
+  const cnt = (v: unknown, label: string): number => {
+    if (v === undefined || v === null) return 0;
+    const n = asCount(v);
+    if (n === undefined) { bad.push(label); return 0; }
+    return n;
+  };
+  return { bad, cnt };
+}

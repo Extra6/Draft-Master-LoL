@@ -35,10 +35,28 @@ assert.equal(stepLiveSignal(initialLiveSignal(), { gameData: { gameTime: NaN } }
 const play = (until: number) => { let st = initialLiveSignal(); for (let t = 0; t <= until; t += 2) st = stepLiveSignal(st, G(t), true).state; return st; };
 // Fin de partida: el post-game cierra el panel y la misma partida NO reaparece aunque la API siga respondiendo en la pantalla final
 { let st = markGameEnded(play(1800)); assert.equal(st.value, null);
-  for (const t of [1800, 1802, 1805, 1809]) { const r = stepLiveSignal(st, G(t), true); assert.equal(r.publish, false, `t=${t}`); st = r.state; }
+  for (const t of [1800, 1801, 1800, 1801, 1800, 1799]) { const r = stepLiveSignal(st, G(t), true); assert.equal(r.publish, false, `t=${t}`); st = r.state; }
   const n = stepLiveSignal(st, null, true); assert.equal(n.publish, false); }              // y los null posteriores no publican
-// Post-game espurio a mitad de partida: si el reloj sigue avanzando claramente, el panel se reabre (no queda suprimido)
-{ const st = markGameEnded(play(600)); const r = stepLiveSignal(st, G(640), true); assert.equal(r.publish, true); assert.equal(r.state.endedAt, null); }
+// ── Regla de reapertura (sin umbral temporal): lecturas CONSECUTIVAS estrictamente crecientes tras el cierre ──
+const feed = (st0: ReturnType<typeof initialLiveSignal>, ts: number[], mk: (t: number) => unknown = G) => { let st = st0; const pub: boolean[] = []; for (const t of ts) { const r = stepLiveSignal(st, mk(t), true); st = r.state; pub.push(r.publish); } return { st, pub }; };
+// Post-game espurio a mitad de partida: el reloj sigue avanzando → se reabre en la REOPEN_PROGRESS-ésima lectura creciente (no queda bloqueado)
+{ const r = feed(markGameEnded(play(600)), [602, 604, 606]); assert.deepEqual(r.pub, [false, false, true]); assert.equal(r.st.endedAt, null); assert.deepEqual(r.st.value, G(606)); }
+// Partida terminada que solo repite su último reloj (API congelada): NUNCA reabre, por larga que sea la espera
+{ const r = feed(markGameEnded(play(1800)), Array(200).fill(1800)); assert.ok(r.pub.every((x) => !x)); assert.notEqual(r.st.endedAt, null); }
+// Límite del umbral: REOPEN_PROGRESS-1 lecturas crecientes no reabren; una lectura repetida reinicia la cuenta
+{ let r = feed(markGameEnded(play(600)), [602, 604]); assert.deepEqual(r.pub, [false, false]);
+  r = feed(r.st, [604, 606, 608]); assert.deepEqual(r.pub, [false, false, false], 'la repetición reinició la cuenta'); r = feed(r.st, [610]); assert.deepEqual(r.pub, [true]); }
+// Una lectura decreciente (fuera de orden, mismo juego) tampoco acumula progreso
+{ const r = feed(markGameEnded(play(600)), [604, 602, 606, 604, 608]); assert.ok(r.pub.every((x) => !x)); }
+// GameEnd en el payload: la propia API declara el fin → aunque el reloj avance NO reabre
+{ const withEnd = (t: number) => ({ gameData: { gameTime: t }, events: { Events: [{ EventName: 'GameEnd' }] } });
+  const r = feed(markGameEnded(play(1800)), [1802, 1804, 1806, 1808, 1810], withEnd); assert.ok(r.pub.every((x) => !x)); assert.notEqual(r.st.endedAt, null); }
+// Datos viejos (frozen) intercalados con un reinicio real: la partida nueva abre aunque haya lecturas congeladas antes
+{ let r = feed(markGameEnded(play(1800)), [1800, 1800, 1800]); r = feed(r.st, [5]); assert.deepEqual(r.pub, [true]); assert.equal(r.st.endedAt, null); }
+// Reinicio dentro de la tolerancia (reloj apenas menor que el cierre) = misma partida; claramente menor (> tolerancia) = nueva
+{ const st = markGameEnded(play(100)); assert.equal(stepLiveSignal(st, G(99), true).publish, false); assert.equal(stepLiveSignal(st, G(97), true).publish, true); }
+// Remake: partida que termina a los ~20 s y la siguiente arranca de 0
+{ const r = feed(markGameEnded(play(20)), [0]); assert.deepEqual(r.pub, [true]); }
 // Partida nueva (reloj menor) reabre el flujo; la siguiente ya no está suprimida
 { let st = markGameEnded(play(1500)); const r = stepLiveSignal(st, G(4), true); assert.equal(r.publish, true); assert.equal(r.state.endedAt, null);
   assert.equal(stepLiveSignal(r.state, G(8), true).publish, true); }

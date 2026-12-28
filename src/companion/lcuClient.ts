@@ -218,6 +218,13 @@ async function fetchFullLcuPostGameById(
   return normalizeLcuMatchToPostGame(gameRes.data, tlRes.ok ? tlRes.data : null, puuid);
 }
 
+const IN_GAME_PHASES = ['GameStart', 'InProgress', 'Reconnect'];
+/** true solo si la fase del gameflow se pudo leer y no es de partida en curso (fase ilegible = no se puede afirmar que terminó). */
+export async function gameNotInProgress(creds: LcuCredentials, get: LcuGetFn = lcuGet): Promise<boolean> {
+  const ph = await get<string>(creds, '/lol-gameflow/v1/gameflow-phase');
+  return ph.ok && typeof ph.data === 'string' && ph.data !== '' && !IN_GAME_PHASES.includes(ph.data);
+}
+
 /**
  * Datos post-partida en pantalla final del cliente (`PreEndOfGame`, `WaitingForStats`, `EndOfGame`).
  * Intenta obtener detalle + timeline completo desde `lol-match-history/v1/games/{id}` y si aún no se
@@ -480,7 +487,9 @@ export function watchChampSelect(
               lastPostGameCheck = Date.now();
               let pg = await fetchPostGame(creds, gameCache, io.get);
               if (stopped || gen !== connectionGen) return;
-              if (!pg && wasInLiveGame) {
+              // El historial solo sustituye al bloque EOG si la fase del cliente es observable y la partida YA no está en curso:
+              // un fallo suelto de /session durante la partida (fetchLiveGame=null con fase InProgress) no es un fin de partida.
+              if (!pg && wasInLiveGame && await gameNotInProgress(creds, io.get)) {
                 pg = await fetchRecentPostGame(creds, gameCache, io.get);
                 if (stopped || gen !== connectionGen) return;
               }

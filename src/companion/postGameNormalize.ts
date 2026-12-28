@@ -5,7 +5,7 @@
  * Normalizadores externos del post-partida: Riot Match-V5, LCU Match History y LCU End-of-Game → PostGameMatchInput.
  */
 import type { Role } from '../types';
-import { asNum, asCount, asStr, asBool, asTeamId, isRec, asRec, asRecs, asArr } from '../utils/externalData';
+import { asNum, asCount, asStr, asBool, asTeamId, isRec, asRec, asRecs, asArr, countReader } from '../utils/externalData';
 import { resolveDraftmasterChampionId } from '../utils/championNumericKeys';
 import { laneToRole } from './playerProfile';
 import { buildMatchDetail } from './matchDetail';
@@ -59,16 +59,25 @@ export function normalizeTimeline(
       if (!Number.isInteger(pid) || pid <= 0 || !isRec(val)) continue;
       // El oro es la serie que se grafica: un oro inválido omite a ese participante en ese frame (no se dibuja un 0 inventado).
       const gold = asCount(val.totalGold);
-      if (gold === undefined) continue;
+      if (gold === undefined) continue; // el frame quedará incompleto y se descarta (ver más abajo)
+      // CS: ausente = 0 por contrato; presente pero inválido ⇒ se omite el participante en ese frame (un CS falso falsearía las diferencias de línea).
+      const mk = countReader();
+      const minions = mk.cnt(val.minionsKilled, 'minionsKilled'), jungle = mk.cnt(val.jungleMinionsKilled, 'jungleMinionsKilled');
+      if (mk.bad.length) continue;
+      // xp y nivel: sin valor válido quedan AUSENTES (undefined); no se inventa 0 de experiencia ni nivel 1.
+      const lv = asCount(val.level);
       pfOut[pid] = {
         totalGold: gold,
-        xp: asCount(val.xp) ?? 0,
-        level: asCount(val.level) || 1,
-        minionsKilled: asCount(val.minionsKilled) ?? 0,
-        jungleMinionsKilled: asCount(val.jungleMinionsKilled) ?? 0,
+        xp: asCount(val.xp),
+        level: lv !== undefined && lv >= 1 ? lv : undefined,
+        minionsKilled: minions,
+        jungleMinionsKilled: jungle,
       };
     }
-    frames.push({ timestampMs: ts, minute: Math.round(ts / 60_000), participants: pfOut });
+    // Un frame al que le falta (o trae ilegible) algún participante conocido NO se conserva a medias: los análisis suman oro/CS de equipos
+    // y de fases, y un participante ausente contaría como 0 (diferencias de equipo y de línea falsas). Se degrada ese instante de la serie, no los números.
+    const complete = [...participantTeams.keys()].every((pid) => pfOut[pid] !== undefined);
+    if (complete) frames.push({ timestampMs: ts, minute: Math.round(ts / 60_000), participants: pfOut });
 
     for (const ev of asRecs(f.events)) {
       const evTs = Math.max(0, asNum(ev.timestamp) ?? ts);
@@ -129,6 +138,20 @@ export function normalizeTimeline(
   return { frames, events };
 }
 
+/** Resultado del equipo: el informado por la fuente o, si falta, el que comparten TODOS sus participantes. Sin ninguno de los dos el equipo se omite. */
+function finalizeTeams(raw: Array<Omit<PostGameTeamStats, 'win'> & { win: boolean | undefined }>, participants: PostGameParticipant[]): PostGameTeamStats[] {
+  const out: PostGameTeamStats[] = [];
+  for (const t of raw) {
+    let win = t.win;
+    if (win === undefined) {
+      const ws = new Set(participants.filter((p) => p.teamId === t.teamId).map((p) => p.win));
+      if (ws.size === 1) win = [...ws][0];
+    }
+    if (win !== undefined) out.push({ ...t, win });
+  }
+  return out;
+}
+
 export function normalizeRiotMatchToPostGame(
   matchDto: RiotMatchV5Dto | null | undefined,
   timelineDto: RawTimelineDto | null | undefined,
@@ -142,17 +165,19 @@ export function normalizeRiotMatchToPostGame(
   // Riot Match-V5 antigua usaba ms si > 100000; moderna usa segundos.
   const durationSec = rawDuration > 25_000 ? Math.round(rawDuration / 1000) : Math.round(rawDuration);
 
-  // Equipos: un equipo con teamId inválido se omite (no se le inventa un lado); un win inválido se informa como ausente.
-  const teams: PostGameTeamStats[] = [];
+  // Contadores: ausente = 0 (contrato), inválido = se rechaza la partida (nunca se muestra un 0 que no vino de Riot).
+  const { bad, cnt } = countReader();
+  // Equipos: un equipo con teamId inválido se omite (no se le inventa un lado).
+  const rawTeams: Array<Omit<PostGameTeamStats, 'win'> & { win: boolean | undefined }> = [];
   const teamWinById = new Map<number, boolean>();
   for (const t of asRecs(info.teams)) {
     const teamId = asTeamId(t.teamId); if (!teamId) continue;
     const obj = asRec(t.objectives);
-    const kills = (k: string) => asCount(asRec(obj[k]).kills) ?? 0;
+    const kills = (k: string) => cnt(asRec(obj[k]).kills, `team${teamId}.${k}`);
     const win = asBool(t.win);
     if (win !== undefined) teamWinById.set(teamId, win);
-    teams.push({
-      teamId, win: win ?? false,
+    rawTeams.push({
+      teamId, win,
       dragons: kills('dragon'), barons: kills('baron'), heralds: kills('riftHerald'), voidgrubs: kills('horde'),
       atakhan: kills('atakhan'), towers: kills('tower'), inhibitors: kills('inhibitor'),
       firstBlood: asBool(asRec(obj.champion).first),
@@ -168,7 +193,9 @@ export function normalizeRiotMatchToPostGame(
     // Obligatorios: equipo y resultado. Sin ellos no se puede atribuir nada; se rechaza en vez de asumir "equipo azul / derrota".
     const teamId = asTeamId(p.teamId);
     if (!teamId) return null;
-    const win = asBool(p.win) ?? teamWinById.get(teamId);
+    const pWin = asBool(p.win), tWin = teamWinById.get(teamId);
+    if (pWin !== undefined && tWin !== undefined && pWin !== tWin) return null; // resultado individual ≠ resultado del equipo: fuente incoherente
+    const win = pWin ?? tWin;
     if (win === undefined) return null;
     const ch = asRec(p.challenges);
     participants.push({
@@ -183,22 +210,24 @@ export function normalizeRiotMatchToPostGame(
       }),
       role: normalizeRole(p.teamPosition || p.individualPosition),
       win,
-      kills: asCount(p.kills) ?? 0,
-      deaths: asCount(p.deaths) ?? 0,
-      assists: asCount(p.assists) ?? 0,
-      cs: (asCount(p.totalMinionsKilled) ?? 0) + (asCount(p.neutralMinionsKilled) ?? 0),
-      goldEarned: asCount(p.goldEarned) ?? 0,
-      damageToChampions: asCount(p.totalDamageDealtToChampions) ?? 0,
-      damageToObjectives: asCount(p.damageDealtToObjectives) ?? 0,
-      visionScore: asCount(p.visionScore) ?? 0,
-      wardsPlaced: asCount(p.wardsPlaced) ?? 0,
-      wardsKilled: asCount(p.wardsKilled) ?? 0,
-      controlWardsBought: asCount(p.visionWardsBoughtInGame) ?? 0,
-      turretKills: asCount(p.turretKills) ?? 0,
-      soloKills: asCount(ch.soloKills),
+      kills: cnt(p.kills, 'kills'),
+      deaths: cnt(p.deaths, 'deaths'),
+      assists: cnt(p.assists, 'assists'),
+      cs: cnt(p.totalMinionsKilled, 'totalMinionsKilled') + cnt(p.neutralMinionsKilled, 'neutralMinionsKilled'),
+      goldEarned: cnt(p.goldEarned, 'goldEarned'),
+      damageToChampions: cnt(p.totalDamageDealtToChampions, 'totalDamageDealtToChampions'),
+      damageToObjectives: cnt(p.damageDealtToObjectives, 'damageDealtToObjectives'),
+      visionScore: cnt(p.visionScore, 'visionScore'),
+      wardsPlaced: cnt(p.wardsPlaced, 'wardsPlaced'),
+      wardsKilled: cnt(p.wardsKilled, 'wardsKilled'),
+      controlWardsBought: cnt(p.visionWardsBoughtInGame, 'visionWardsBoughtInGame'),
+      turretKills: cnt(p.turretKills, 'turretKills'),
+      soloKills: asCount(ch.soloKills),       // opcionales del modelo: inválido = ausente (undefined), no 0
       timeCcOthers: asCount(p.timeCCingOthers),
     });
   }
+  if (bad.length) return null; // algún contador presente pero ilegible: los marcadores serían falsos
+  const teams = finalizeTeams(rawTeams, participants);
 
   const me = participants.find((p) => p.puuid && p.puuid === myPuuid);
   if (!me) return null;
@@ -209,8 +238,11 @@ export function normalizeRiotMatchToPostGame(
   const timeline = normalizeTimeline(timelineDto, teamMap);
   const meta = asRec(matchDto?.metadata);
   const endTs = asNum(info.gameEndTimestamp), createTs = asNum(info.gameCreation), queue = asNum(info.queueId);
+  // Sin metadata.matchId ni gameCreation no hay identidad: un id sintético común (MATCH_0) colisionaría en la deduplicación de post-game.
+  const riotMatchId = asStr(meta.matchId) || (createTs !== undefined ? `MATCH_${createTs}` : undefined);
+  if (!riotMatchId) return null;
   return {
-    matchId: asStr(meta.matchId) || `MATCH_${createTs ?? 0}`,
+    matchId: riotMatchId,
     source: 'RIOT_MATCH_V5',
     queueId: queue ?? null,
     createdAtMs: endTs ?? createTs ?? null,
@@ -292,16 +324,17 @@ export function normalizeLcuMatchToPostGame(
     }
   }
 
+  const { bad, cnt } = countReader();
   const teamWinById = new Map<number, boolean>();
-  const teams: PostGameTeamStats[] = [];
+  const rawTeams: Array<Omit<PostGameTeamStats, 'win'> & { win: boolean | undefined }> = [];
   for (const t of asRecs(game.teams)) {
     const teamId = asTeamId(t.teamId); if (!teamId) continue;
     const winRaw = t.win === true || t.win === 'Win' ? true : t.win === false || t.win === 'Fail' ? false : undefined;
     if (winRaw !== undefined) teamWinById.set(teamId, winRaw);
-    teams.push({
-      teamId, win: winRaw ?? false,
-      dragons: asCount(t.dragonKills) ?? 0, barons: asCount(t.baronKills) ?? 0, heralds: asCount(t.riftHeraldKills) ?? 0, voidgrubs: asCount(t.hordeKills) ?? 0,
-      atakhan: 0, towers: asCount(t.towerKills) ?? 0, inhibitors: asCount(t.inhibitorKills) ?? 0,
+    rawTeams.push({
+      teamId, win: winRaw,
+      dragons: cnt(t.dragonKills, 'dragonKills'), barons: cnt(t.baronKills, 'baronKills'), heralds: cnt(t.riftHeraldKills, 'riftHeraldKills'), voidgrubs: cnt(t.hordeKills, 'hordeKills'),
+      atakhan: 0, towers: cnt(t.towerKills, 'towerKills'), inhibitors: cnt(t.inhibitorKills, 'inhibitorKills'),
       firstBlood: asBool(t.firstBlood), firstTower: asBool(t.firstTower), firstDragon: asBool(t.firstDragon),
     });
   }
@@ -316,7 +349,9 @@ export function normalizeLcuMatchToPostGame(
     const s = asRec(p.stats);
     const teamId = asTeamId(p.teamId);
     if (!teamId) return null;
-    const win = asBool(s.win) ?? teamWinById.get(teamId);
+    const pWin = asBool(s.win), tWin = teamWinById.get(teamId);
+    if (pWin !== undefined && tWin !== undefined && pWin !== tWin) return null; // resultado individual ≠ resultado del equipo
+    const win = pWin ?? tWin;
     if (win === undefined) return null;
     const tl = asRec(p.timeline);
     const ck = asNum(p.championId);
@@ -328,21 +363,23 @@ export function normalizeLcuMatchToPostGame(
       championId: ck && ck > 0 ? resolveDraftmasterChampionId({ numericKey: ck, dynamicKeyMap }) : null,
       role: laneToRole(tl.lane, tl.role),
       win,
-      kills: asCount(s.kills) ?? 0,
-      deaths: asCount(s.deaths) ?? 0,
-      assists: asCount(s.assists) ?? 0,
-      cs: (asCount(s.totalMinionsKilled) ?? 0) + (asCount(s.neutralMinionsKilled) ?? 0),
-      goldEarned: asCount(s.goldEarned) ?? 0,
-      damageToChampions: asCount(s.totalDamageDealtToChampions) ?? 0,
-      damageToObjectives: asCount(s.damageDealtToObjectives) ?? 0,
-      visionScore: asCount(s.visionScore) ?? 0,
-      wardsPlaced: asCount(s.wardsPlaced) ?? 0,
-      wardsKilled: asCount(s.wardsKilled) ?? 0,
-      controlWardsBought: asCount(s.visionWardsBoughtInGame) ?? 0,
-      turretKills: asCount(s.turretKills) ?? 0,
+      kills: cnt(s.kills, 'kills'),
+      deaths: cnt(s.deaths, 'deaths'),
+      assists: cnt(s.assists, 'assists'),
+      cs: cnt(s.totalMinionsKilled, 'totalMinionsKilled') + cnt(s.neutralMinionsKilled, 'neutralMinionsKilled'),
+      goldEarned: cnt(s.goldEarned, 'goldEarned'),
+      damageToChampions: cnt(s.totalDamageDealtToChampions, 'totalDamageDealtToChampions'),
+      damageToObjectives: cnt(s.damageDealtToObjectives, 'damageDealtToObjectives'),
+      visionScore: cnt(s.visionScore, 'visionScore'),
+      wardsPlaced: cnt(s.wardsPlaced, 'wardsPlaced'),
+      wardsKilled: cnt(s.wardsKilled, 'wardsKilled'),
+      controlWardsBought: cnt(s.visionWardsBoughtInGame, 'visionWardsBoughtInGame'),
+      turretKills: cnt(s.turretKills, 'turretKills'),
       timeCcOthers: asCount(s.timeCCingOthers),
     });
   }
+  if (bad.length) return null;
+  const teams = finalizeTeams(rawTeams, participants);
 
   // LCU summary endpoints sometimes contain only 1 participant (local player) with pid 1.
   const me =
@@ -359,8 +396,10 @@ export function normalizeLcuMatchToPostGame(
   const gid = asNum(game.gameId);
   const queue = asNum(game.queueId), created = asNum(game.gameCreation);
 
+  const lcuMatchId = gid ? `${asStr(game.platformId) || 'LCU'}_${gid}` : created !== undefined ? `LCU_${created}` : undefined;
+  if (!lcuMatchId) return null; // sin gameId ni gameCreation un id común (LCU_0) colisionaría en la deduplicación
   return {
-    matchId: gid ? `${asStr(game.platformId) || 'LCU'}_${gid}` : `LCU_${created ?? 0}`,
+    matchId: lcuMatchId,
     source: 'LCU_HISTORY',
     queueId: queue ?? null,
     createdAtMs: created ?? null,
@@ -408,7 +447,9 @@ export function normalizeLcuEogToPostGame(
   const participants: PostGameParticipant[] = [];
   const teams: PostGameTeamStats[] = [];
   let pidCounter = 1;
-  const stat = (s: Record<string, unknown>, k: string): number | undefined => asCount(s[k]);
+  // Ausente = sin valor (el llamador aplica el 0 por contrato); presente pero ilegible = la partida se rechaza al final.
+  const { bad, cnt } = countReader();
+  const stat = (s: Record<string, unknown>, k: string): number | undefined => (s[k] === undefined || s[k] === null ? undefined : (cnt(s[k], k), asCount(s[k])));
 
   // El jugador local puede venir solo en `localPlayer` (sin aparecer en `teams[].players`): se agrega a su equipo.
   const lp = isRec(eog.localPlayer) ? (eog.localPlayer as unknown as Record<string, unknown>) : undefined;
@@ -417,7 +458,8 @@ export function normalizeLcuEogToPostGame(
   if (eogTeams.some((t) => Array.isArray(t.players) && asRecs(t.players).length !== t.players.length)) return null;
   const lpPuuid = asStr(lp?.puuid);
   const lpListed = !!lp && eogTeams.some((t) => asRecs(t.players).some((p) => lpPuuid && asStr(p.puuid) === lpPuuid));
-  const lpWon = lp ? (stat(asRec(lp.stats), 'WIN') ?? 0) > 0 : false;
+  const lpWinStat = lp ? stat(asRec(lp.stats), 'WIN') : undefined;
+  const lpWon = (lpWinStat ?? 0) > 0;
   const winOf = (t: Record<string, unknown>): boolean | undefined => asBool(t.isWinningTeam);
   const lpTeam = lp && !lpListed
     ? (eogTeams.find((t) => winOf(t) === lpWon) ?? eogTeams[0])
@@ -475,6 +517,13 @@ export function normalizeLcuEogToPostGame(
     });
   }
 
+  if (bad.length) return null; // algún contador presente pero ilegible
+  // Resultado del jugador local (stats.WIN) ≠ resultado de su equipo (isWinningTeam): fuente incoherente, no se elige un lado.
+  if (lpWinStat !== undefined && lpPuuid) {
+    const mine = participants.find((p) => p.puuid === lpPuuid);
+    if (mine && mine.win !== lpWon) return null;
+  }
+
   const targetPuuid = myPuuid || lpPuuid;
   const me =
     (targetPuuid ? participants.find((p) => p.puuid === targetPuuid) : undefined) ??
@@ -488,7 +537,8 @@ export function normalizeLcuEogToPostGame(
 
   if (!me) return null;
   return {
-    matchId: asNum(eog.gameId) ? `EOG_${asNum(eog.gameId)}` : `EOG_${Date.now()}`,
+    // Sin gameId el id se deriva del CONTENIDO (estable entre lecturas del mismo bloque): con Date.now() cada sondeo parecía un post-game nuevo.
+    matchId: asNum(eog.gameId) ? `EOG_${asNum(eog.gameId)}` : `EOG_${targetPuuid || 'anon'}_${Math.round(asNum(eog.gameLength) ?? 0)}_${participants.reduce((a, p) => a + p.kills, 0)}_${participants.reduce((a, p) => a + p.deaths, 0)}`,
     source: 'LCU_EOG',
     queueId: null,
     createdAtMs: Date.now(),

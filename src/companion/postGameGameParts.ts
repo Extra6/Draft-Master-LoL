@@ -265,18 +265,15 @@ export function analyzeLaning(
 
   const f10 = frameAtOrNearMinute(frames, 10);
   const f14 = frameAtOrNearMinute(frames, 14) ?? frames[frames.length - 1];
-  const csAt10 = f10 ? csInFrame(f10.participants[me.participantId]) : null;
-  const csAt14 = f14 ? csInFrame(f14.participants[me.participantId]) : null;
-  const csDiffAt10 = f10 && opponent ? csInFrame(f10.participants[me.participantId]) - csInFrame(f10.participants[opponent.participantId]) : null;
-  const csDiffAt14 = f14 && opponent ? csInFrame(f14.participants[me.participantId]) - csInFrame(f14.participants[opponent.participantId]) : null;
-  const xpDiffAt14 =
-    f14 && opponent && f14.participants[me.participantId] && f14.participants[opponent.participantId]
-      ? f14.participants[me.participantId].xp - f14.participants[opponent.participantId].xp
-      : null;
-  const levelDiffAt14 =
-    f14 && opponent && f14.participants[me.participantId] && f14.participants[opponent.participantId]
-      ? f14.participants[me.participantId].level - f14.participants[opponent.participantId].level
-      : null;
+  // Un participante sin frame (dato ilegible omitido) NO cuenta como 0 CS/XP/nivel: la métrica queda en null.
+  const csOf = (f: typeof f10, pid: number): number | null => { const pf = f?.participants[pid]; return pf ? csInFrame(pf) : null; };
+  const csAt10 = csOf(f10, me.participantId);
+  const csAt14 = csOf(f14, me.participantId);
+  const diff = (a: number | null | undefined, b: number | null | undefined): number | null => (a == null || b == null ? null : a - b);
+  const csDiffAt10 = opponent ? diff(csOf(f10, me.participantId), csOf(f10, opponent.participantId)) : null;
+  const csDiffAt14 = opponent ? diff(csOf(f14, me.participantId), csOf(f14, opponent.participantId)) : null;
+  const xpDiffAt14 = f14 && opponent ? diff(f14.participants[me.participantId]?.xp, f14.participants[opponent.participantId]?.xp) : null;
+  const levelDiffAt14 = f14 && opponent ? diff(f14.participants[me.participantId]?.level, f14.participants[opponent.participantId]?.level) : null;
 
   let earlyKills = 0;
   let earlyDeaths = 0;

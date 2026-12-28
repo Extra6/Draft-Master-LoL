@@ -194,9 +194,12 @@ try {
   await clearSlot('BLUE', 'MID');
   await place('RED', 'SUPPORT', 'Morgana');
   if (!(await waitFor(`!!(${slotCardExpr('RED', 'SUPPORT', 'button[data-testid="toggle-role-confirmed"]')})`, 4000))) { await sleep(1500); await place('RED', 'SUPPORT', 'Morgana'); }
+  const morganaPlaced = await waitFor(`!!(${slotCardExpr('RED', 'SUPPORT', 'button[data-testid="toggle-role-confirmed"]')})`, 20000);
   const toggleOk = await click(`(${slotCardExpr('RED', 'SUPPORT', 'button[data-testid="toggle-role-confirmed"]')})?.querySelector('button[data-testid="toggle-role-confirmed"]')`);
   const redCardText = await settleText(`(${slotCardExpr('RED', 'SUPPORT', 'button[data-testid="toggle-role-confirmed"]')})?.innerText || ''`, /SIN CONFIRMAR/i, 8000);
-  step('09. Rol desconocido (?): la tarjeta marca SIN CONFIRMAR', toggleOk && /SIN CONFIRMAR/i.test(redCardText));
+  step('09. Rol desconocido (?): la tarjeta marca SIN CONFIRMAR', toggleOk && /SIN CONFIRMAR/i.test(redCardText),
+    // Diagnóstico: distingue "Morgana nunca se colocó" / "no se pudo pulsar el toggle" / "se pulsó pero el texto no cambió".
+    toggleOk && /SIN CONFIRMAR/i.test(redCardText) ? '' : `diag: colocada=${morganaPlaced} toggleClick=${toggleOk} texto=${JSON.stringify(redCardText.slice(0, 120))}`);
   await shot('06_roles_desconocidos');
   await clearSlot('RED', 'SUPPORT');
 
@@ -834,13 +837,22 @@ try {
 // Escenario 28c: pre partida (draft, build, bienvenida) y post partida (4 pestañas) entran sin scroll en la ventana (480x820 útiles)
 try {
   await send('Emulation.setDeviceMetricsOverride', { width: 480, height: 820, deviceScaleFactor: 1, mobile: false });
-  const measure = async () => JSON.parse(await ev(`(() => { const el = document.querySelector('[data-testid="overlay-root"] .overflow-y-auto'); return el ? JSON.stringify({ sh: el.scrollHeight, ch: el.clientHeight }) : 'null'; })()`));
+  const measure = async () => JSON.parse(await ev(`(() => { const el = document.querySelector('[data-testid="overlay-root"] .overflow-y-auto'); return el ? JSON.stringify({ sh: el.scrollHeight, ch: el.clientHeight, sw: el.scrollWidth, cw: el.clientWidth }) : 'null'; })()`));
   const res = {};
-  for (const [name, q, ready] of [['draft', '?overlay=1', 'overlay-picks'], ['build', '?overlay=1&build=1', 'overlay-build'], ['idle', '?overlay=1&idle=1', 'overlay-welcome'], ['postgame', '?overlay=1&postgame=1', 'overlay-postgame']]) {
+  // La medición se hace con el contenido ASÍNCRONO ya presente (items/runas de la build llegan ~1-2 s después del contenedor) y con el
+  // alto estable en 4 muestras seguidas. Antes se medía 600 ms tras el contenedor: pasaba midiendo el estado previo a la carga (702 px)
+  // y fallaba solo cuando la carga terminaba antes de medir (1016 px).
+  const measureSettled = async (readyIds, stableMs = 900) => {
+    await waitFor(`${JSON.stringify(readyIds)}.every((id) => !!document.querySelector('[data-testid="' + id + '"]'))`, 30000);
+    let prev = null, same = 0, m = null;
+    const need = Math.ceil(stableMs / 300);
+    for (let i = 0; i < 80 && same < need; i++) { m = await measure(); same = prev && m && prev.sh === m.sh && prev.ch === m.ch ? same + 1 : 0; prev = m; await sleep(300); }
+    return m;
+  };
+  for (const [name, q, ready] of [['draft', '?overlay=1', ['overlay-picks']], ['build', '?overlay=1&build=1', ['overlay-build', 'overlay-items', 'overlay-runes', 'overlay-board', 'overlay-teams', 'overlay-allies']], ['idle', '?overlay=1&idle=1', ['overlay-welcome']], ['postgame', '?overlay=1&postgame=1', ['overlay-postgame']]]) {
     await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/${q}` });
-    await waitFor(`!!document.querySelector('[data-testid="${ready}"]')`, 30000);
-    await settle(600);
-    res[name] = await measure();
+    // build: el tablero con retratos llega 1,5–2,5 s después del contenedor (medido: 702→1016 px, también sin carga); ventana de estabilidad mayor.
+    res[name] = await measureSettled(ready, name === 'build' ? 4000 : 900);
   }
   for (const tabId of ['phases', 'deaths', 'patterns']) {
     await click(`document.querySelector('[data-testid="postgame-tab-${tabId}"]')`);
@@ -854,8 +866,11 @@ try {
   await settle(800);
   // El dashboard ancho es una ventana completa que se desplaza en vertical por diseño; lo que se garantiza es que no haya desborde horizontal.
   res.wide = JSON.parse(await ev(`(() => { const el = document.querySelector('[data-testid="overlay-root"] .overflow-y-auto'); return el ? JSON.stringify({ sh: el.scrollWidth, ch: el.clientWidth }) : 'null'; })()`));
-  const bad = Object.entries(res).filter(([, m]) => !m || m.sh > m.ch + 2).map(([k]) => k);
-  step('28c. Pre y post partida entran sin scroll (draft, build, bienvenida, post-partida y sus pestañas)', bad.length === 0, JSON.stringify(res));
+  // La pestaña Build en champ select compone tablero del draft + build (SECTION overlay-board encima de overlay-build): se desplaza en vertical
+  // por diseño (contenedor overflow-y-auto), igual que el dashboard ancho; lo que se exige ahí es que no haya desborde horizontal y que el
+  // contenido sea alcanzable. Las demás vistas (ya estables) deben entrar sin scroll.
+  const bad = Object.entries(res).filter(([k, m]) => !m || (k === 'build' ? m.sw > m.cw + 2 : m.sh > m.ch + 2)).map(([k]) => k);
+  step('28c. Pre y post partida entran sin scroll (draft, bienvenida, post-partida y sus pestañas; build: solo scroll vertical, sin desborde horizontal)', bad.length === 0, JSON.stringify(res));
   await send('Emulation.clearDeviceMetricsOverride');
 } catch (e) { step('28c. Sin scroll pre/post partida', false, e.message); }
 

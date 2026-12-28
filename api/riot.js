@@ -251,6 +251,19 @@ var isRec = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 var asRec = (v) => isRec(v) ? v : {};
 var asRecs = (v) => Array.isArray(v) ? v.filter(isRec) : [];
 var asArr = (v) => Array.isArray(v) ? v : [];
+function countReader() {
+  const bad = [];
+  const cnt = (v, label) => {
+    if (v === void 0 || v === null) return 0;
+    const n = asCount(v);
+    if (n === void 0) {
+      bad.push(label);
+      return 0;
+    }
+    return n;
+  };
+  return { bad, cnt };
+}
 
 // src/utils/officialChampionsData.ts
 var OFFICIAL_173_CHAMPIONS = [
@@ -2398,15 +2411,20 @@ function normalizeTimeline(raw, participantTeams) {
       if (!Number.isInteger(pid) || pid <= 0 || !isRec(val)) continue;
       const gold = asCount(val.totalGold);
       if (gold === void 0) continue;
+      const mk = countReader();
+      const minions = mk.cnt(val.minionsKilled, "minionsKilled"), jungle = mk.cnt(val.jungleMinionsKilled, "jungleMinionsKilled");
+      if (mk.bad.length) continue;
+      const lv = asCount(val.level);
       pfOut[pid] = {
         totalGold: gold,
-        xp: asCount(val.xp) ?? 0,
-        level: asCount(val.level) || 1,
-        minionsKilled: asCount(val.minionsKilled) ?? 0,
-        jungleMinionsKilled: asCount(val.jungleMinionsKilled) ?? 0
+        xp: asCount(val.xp),
+        level: lv !== void 0 && lv >= 1 ? lv : void 0,
+        minionsKilled: minions,
+        jungleMinionsKilled: jungle
       };
     }
-    frames.push({ timestampMs: ts, minute: Math.round(ts / 6e4), participants: pfOut });
+    const complete = [...participantTeams.keys()].every((pid) => pfOut[pid] !== void 0);
+    if (complete) frames.push({ timestampMs: ts, minute: Math.round(ts / 6e4), participants: pfOut });
     for (const ev of asRecs(f.events)) {
       const evTs = Math.max(0, asNum(ev.timestamp) ?? ts);
       const assists = asArr(ev.assistingParticipantIds).map(idOf).filter((x) => x !== void 0 && x > 0);
@@ -2464,23 +2482,36 @@ function normalizeTimeline(raw, participantTeams) {
   events.sort((a, b) => a.timestampMs - b.timestampMs);
   return { frames, events };
 }
+function finalizeTeams(raw, participants) {
+  const out = [];
+  for (const t of raw) {
+    let win = t.win;
+    if (win === void 0) {
+      const ws = new Set(participants.filter((p) => p.teamId === t.teamId).map((p) => p.win));
+      if (ws.size === 1) win = [...ws][0];
+    }
+    if (win !== void 0) out.push({ ...t, win });
+  }
+  return out;
+}
 function normalizeRiotMatchToPostGame(matchDto, timelineDto, myPuuid, dynamicKeyMap) {
   const info = matchDto?.info;
   if (!isRec(info) || !Array.isArray(info.participants) || info.participants.length === 0) return null;
   const rawDuration = asNum(info.gameDuration) ?? 0;
   const durationSec = rawDuration > 25e3 ? Math.round(rawDuration / 1e3) : Math.round(rawDuration);
-  const teams = [];
+  const { bad, cnt } = countReader();
+  const rawTeams = [];
   const teamWinById = /* @__PURE__ */ new Map();
   for (const t of asRecs(info.teams)) {
     const teamId = asTeamId(t.teamId);
     if (!teamId) continue;
     const obj = asRec(t.objectives);
-    const kills = (k) => asCount(asRec(obj[k]).kills) ?? 0;
+    const kills = (k) => cnt(asRec(obj[k]).kills, `team${teamId}.${k}`);
     const win = asBool(t.win);
     if (win !== void 0) teamWinById.set(teamId, win);
-    teams.push({
+    rawTeams.push({
       teamId,
-      win: win ?? false,
+      win,
       dragons: kills("dragon"),
       barons: kills("baron"),
       heralds: kills("riftHerald"),
@@ -2499,7 +2530,9 @@ function normalizeRiotMatchToPostGame(matchDto, timelineDto, myPuuid, dynamicKey
     const pid = pidRaw !== void 0 && Number.isInteger(pidRaw) && pidRaw > 0 ? pidRaw : idx + 1;
     const teamId = asTeamId(p.teamId);
     if (!teamId) return null;
-    const win = asBool(p.win) ?? teamWinById.get(teamId);
+    const pWin = asBool(p.win), tWin = teamWinById.get(teamId);
+    if (pWin !== void 0 && tWin !== void 0 && pWin !== tWin) return null;
+    const win = pWin ?? tWin;
     if (win === void 0) return null;
     const ch = asRec(p.challenges);
     participants.push({
@@ -2514,22 +2547,25 @@ function normalizeRiotMatchToPostGame(matchDto, timelineDto, myPuuid, dynamicKey
       }),
       role: normalizeRole(p.teamPosition || p.individualPosition),
       win,
-      kills: asCount(p.kills) ?? 0,
-      deaths: asCount(p.deaths) ?? 0,
-      assists: asCount(p.assists) ?? 0,
-      cs: (asCount(p.totalMinionsKilled) ?? 0) + (asCount(p.neutralMinionsKilled) ?? 0),
-      goldEarned: asCount(p.goldEarned) ?? 0,
-      damageToChampions: asCount(p.totalDamageDealtToChampions) ?? 0,
-      damageToObjectives: asCount(p.damageDealtToObjectives) ?? 0,
-      visionScore: asCount(p.visionScore) ?? 0,
-      wardsPlaced: asCount(p.wardsPlaced) ?? 0,
-      wardsKilled: asCount(p.wardsKilled) ?? 0,
-      controlWardsBought: asCount(p.visionWardsBoughtInGame) ?? 0,
-      turretKills: asCount(p.turretKills) ?? 0,
+      kills: cnt(p.kills, "kills"),
+      deaths: cnt(p.deaths, "deaths"),
+      assists: cnt(p.assists, "assists"),
+      cs: cnt(p.totalMinionsKilled, "totalMinionsKilled") + cnt(p.neutralMinionsKilled, "neutralMinionsKilled"),
+      goldEarned: cnt(p.goldEarned, "goldEarned"),
+      damageToChampions: cnt(p.totalDamageDealtToChampions, "totalDamageDealtToChampions"),
+      damageToObjectives: cnt(p.damageDealtToObjectives, "damageDealtToObjectives"),
+      visionScore: cnt(p.visionScore, "visionScore"),
+      wardsPlaced: cnt(p.wardsPlaced, "wardsPlaced"),
+      wardsKilled: cnt(p.wardsKilled, "wardsKilled"),
+      controlWardsBought: cnt(p.visionWardsBoughtInGame, "visionWardsBoughtInGame"),
+      turretKills: cnt(p.turretKills, "turretKills"),
       soloKills: asCount(ch.soloKills),
+      // opcionales del modelo: inválido = ausente (undefined), no 0
       timeCcOthers: asCount(p.timeCCingOthers)
     });
   }
+  if (bad.length) return null;
+  const teams = finalizeTeams(rawTeams, participants);
   const me = participants.find((p) => p.puuid && p.puuid === myPuuid);
   if (!me) return null;
   const teamMap = /* @__PURE__ */ new Map();
@@ -2537,8 +2573,10 @@ function normalizeRiotMatchToPostGame(matchDto, timelineDto, myPuuid, dynamicKey
   const timeline = normalizeTimeline(timelineDto, teamMap);
   const meta = asRec(matchDto?.metadata);
   const endTs = asNum(info.gameEndTimestamp), createTs = asNum(info.gameCreation), queue = asNum(info.queueId);
+  const riotMatchId = asStr(meta.matchId) || (createTs !== void 0 ? `MATCH_${createTs}` : void 0);
+  if (!riotMatchId) return null;
   return {
-    matchId: asStr(meta.matchId) || `MATCH_${createTs ?? 0}`,
+    matchId: riotMatchId,
     source: "RIOT_MATCH_V5",
     queueId: queue ?? null,
     createdAtMs: endTs ?? createTs ?? null,

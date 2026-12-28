@@ -36,12 +36,18 @@ for (const [raw, out] of NUM_FIELDS) {
   for (const bad of BAD) {
     const m = clone(mkMatch()); (m.info.participants[T] as Record<string, unknown>)[raw] = bad;
     let res; try { res = run(m); } catch (e) { rows.push(`LANZA     ${raw}=${JSON.stringify(bad)}: ${(e as Error).message.slice(0, 60)}`); fails++; continue; }
-    if (!res) { rows.push(`RECHAZA   ${raw}=${JSON.stringify(bad)} (partida completa)`); fails++; continue; }
+    // Política: presente pero inválido ⇒ se rechaza la partida (no se muestra un 0 que no vino de la fuente); null = ausente ⇒ 0 por contrato.
+    if (bad !== null) { if (res) { rows.push(`ACEPTA    ${raw}=${JSON.stringify(bad)} (debe rechazarse: stat inválido no puede ser 0)`); fails++; } continue; }
+    if (!res) { rows.push(`RECHAZA   ${raw}=null (null equivale a ausente)`); fails++; continue; }
     const got = res.participants[T] as unknown as Record<string, unknown>;
     if (typeof got[out] !== 'number' || got[out] !== ab[out]) { rows.push(`CORRUPTO  ${raw}=${JSON.stringify(bad)} → ${out}=${JSON.stringify(got[out])} (ausente daría ${ab[out]})`); fails++; }
     res.participants.forEach((p, i) => { if (i !== T && JSON.stringify(p) !== JSON.stringify(control.participants[i])) { rows.push(`CONTAMINA  ${raw}=${JSON.stringify(bad)} altera al participante ${i}`); fails++; } });
     try { finiteDeep(res); analyzePostGame(res); } catch (e) { rows.push(`ANALISIS   ${raw}=${JSON.stringify(bad)}: ${(e as Error).message.slice(0, 60)}`); fails++; }
   }
+  // cero explícito legítimo: se acepta y se conserva (no se confunde con inválido)
+  { const z = clone(mkMatch()); (z.info.participants[T] as Record<string, unknown>)[raw] = 0; const zr = run(z)?.participants[T] as unknown as Record<string, number> | undefined;
+    const exp = raw === 'neutralMinionsKilled' ? 150 + T * 5 : raw === 'totalMinionsKilled' ? 10 : 0;
+    if (!zr || zr[out] !== exp) { rows.push(`RECHAZA_VALIDO ${raw}=0 → ${zr?.[out]} (esperado ${exp})`); fails++; } }
   // texto numérico inequívoco SÍ se acepta
   const m = clone(mkMatch()); (m.info.participants[T] as Record<string, unknown>)[raw] = '12'; const ok = run(m)?.participants[T] as unknown as Record<string, number> | undefined;
   const expected = raw === 'totalMinionsKilled' ? 12 + 10 : raw === 'neutralMinionsKilled' ? 150 + T * 5 + 12 : 12;
@@ -113,7 +119,8 @@ const lcuCtl = normalizeLcuMatchToPostGame(mkLcu() as never, null, 'p0')!; asser
 for (const [raw, out] of [['kills', 'kills'], ['goldEarned', 'goldEarned'], ['totalMinionsKilled', 'cs']] as const) for (const bad of ['12abc', '', true, {}, null, -1]) {
   const g = clone(mkLcu()); (g.participants[T].stats as Record<string, unknown>)[raw] = bad; const a = clone(mkLcu()); delete (a.participants[T].stats as Record<string, unknown>)[raw];
   try { const r = normalizeLcuMatchToPostGame(g as never, null, 'p0'); const ab = normalizeLcuMatchToPostGame(a as never, null, 'p0');
-    if (!r || !ab) { rows.push(`RECHAZA   LCU ${raw}=${JSON.stringify(bad)}`); fails++; continue; }
+    if (bad !== null) { if (r) { rows.push(`ACEPTA    LCU ${raw}=${JSON.stringify(bad)} (debe rechazarse)`); fails++; } continue; }
+    if (!r || !ab) { rows.push(`RECHAZA   LCU ${raw}=null (equivale a ausente)`); fails++; continue; }
     const got = (r.participants[T] as unknown as Record<string, unknown>)[out]; if (got !== (ab.participants[T] as unknown as Record<string, unknown>)[out]) { rows.push(`CORRUPTO  LCU ${raw}=${JSON.stringify(bad)} → ${JSON.stringify(got)}`); fails++; }
   } catch (e) { rows.push(`LANZA     LCU ${raw}=${JSON.stringify(bad)}: ${(e as Error).message.slice(0, 60)}`); fails++; }
 }
@@ -126,7 +133,9 @@ for (const [label, mut] of [['participante null', (g: any) => { g.participants[2
 const eogP = (i: number) => ({ puuid: `p${i}`, summonerName: `J${i}`, championId: 1 + i, selectedPosition: POS[i % 5], stats: { CHAMPIONS_KILLED: 2, NUM_DEATHS: 1, ASSISTS: 3, MINIONS_KILLED: 100, NEUTRAL_MINIONS_KILLED: 5, GOLD_EARNED: 9000, TOTAL_DAMAGE_DEALT_TO_CHAMPIONS: 10000, VISION_SCORE: 12, WIN: i < 5 ? 1 : 0 } });
 const mkEog = () => ({ gameId: 5, gameLength: 1650, localPlayer: eogP(0), teams: [{ teamId: 100, isWinningTeam: true, players: Array.from({ length: 5 }, (_, i) => eogP(i)), stats: { DRAGON_KILLS: 2 } }, { teamId: 200, isWinningTeam: false, players: Array.from({ length: 5 }, (_, i) => eogP(i + 5)), stats: {} }] });
 assert.ok(normalizeLcuEogToPostGame(mkEog() as never, 'p0'));
-for (const bad of ['12abc', true, {}, null, -3]) { const e = clone(mkEog()); (e.teams[0].players[1].stats as Record<string, unknown>).CHAMPIONS_KILLED = bad; try { const r = normalizeLcuEogToPostGame(e as never, 'p0'); if (!r) { rows.push(`RECHAZA   EOG kills=${JSON.stringify(bad)}`); fails++; } else if (r.participants[1].kills !== 0) { rows.push(`CORRUPTO  EOG kills=${JSON.stringify(bad)} → ${r.participants[1].kills}`); fails++; } } catch (er) { rows.push(`LANZA     EOG: ${(er as Error).message.slice(0, 60)}`); fails++; } }
+for (const bad of ['12abc', true, {}, null, -3]) { const e = clone(mkEog()); (e.teams[0].players[1].stats as Record<string, unknown>).CHAMPIONS_KILLED = bad; try { const r = normalizeLcuEogToPostGame(e as never, 'p0');
+  if (bad === null) { if (!r || r.participants[1].kills !== 0) { rows.push('RECHAZA   EOG kills=null (equivale a ausente)'); fails++; } }
+  else if (r) { rows.push(`ACEPTA    EOG kills=${JSON.stringify(bad)} (debe rechazarse)`); fails++; } } catch (er) { rows.push(`LANZA     EOG: ${(er as Error).message.slice(0, 60)}`); fails++; } }
 for (const [label, mut] of [['team null', (e: any) => { e.teams[1] = null; }], ['players=texto', (e: any) => { e.teams[0].players = 'x'; }], ['player null', (e: any) => { e.teams[0].players[2] = null; }], ['isWinningTeam="true"', (e: any) => { e.teams[0].isWinningTeam = 'true'; }], ['stats=texto', (e: any) => { e.teams[0].stats = 'x'; }]] as Array<[string, (e: any) => void]>) {
   const e = clone(mkEog()); mut(e); try { const r = normalizeLcuEogToPostGame(e as never, 'p0'); if (r) { finiteDeep(r); analyzePostGame(r); } if (['team null', 'player null', 'isWinningTeam="true"'].includes(label) && r) { rows.push(`ACEPTA    EOG ${label} (debe rechazarse)`); fails++; }
     rows.push(`  ok       EOG ${label} → ${r ? r.participants.length + ' part.' : 'rechazada'}`); } catch (er) { rows.push(`LANZA     EOG ${label}: ${(er as Error).message.slice(0, 60)}`); fails++; }
@@ -134,6 +143,63 @@ for (const [label, mut] of [['team null', (e: any) => { e.teams[1] = null; }], [
 
 { const e = clone(mkEog()); for (const t of e.teams as any[]) delete t.isWinningTeam; const r = normalizeLcuEogToPostGame(e as never, 'p0');
   if (!r) { rows.push('RECHAZA   EOG sin isWinningTeam derivable de localPlayer'); fails++; } else if (r.participants.some((p) => p.win !== (p.teamId === r.participants.find((q) => q.puuid === 'p0')?.teamId))) { rows.push('CORRUPTO  EOG win derivado incoherente'); fails++; } }
+
+// ── 9) Fallbacks auditados: ausente ≠ inválido ≠ legítimo ──
+{
+  // 9.1 win individual vs equipo: contradicción ⇒ se rechaza (no se elige un lado); coherente o derivable ⇒ se acepta
+  const m = clone(mkMatch()); (m.info.participants[T] as Record<string, unknown>).win = !(m.info.participants[T] as Record<string, unknown>).win;
+  if (run(m)) { rows.push('ACEPTA    Riot: win del participante contradice el de su equipo'); fails++; }
+  const g = clone(mkLcu()); (g.participants[T].stats as Record<string, unknown>).win = !(g.participants[T].stats as Record<string, unknown>).win;
+  if (normalizeLcuMatchToPostGame(g as never, null, 'p0')) { rows.push('ACEPTA    LCU: win del participante contradice el de su equipo'); fails++; }
+  const e = clone(mkEog()); (e.localPlayer.stats as Record<string, unknown>).WIN = 0;     // el local está en el equipo ganador (isWinningTeam=true)
+  if (normalizeLcuEogToPostGame(e as never, 'p0')) { rows.push('ACEPTA    EOG: stats.WIN del jugador local contradice isWinningTeam'); fails++; }
+  // team.win ausente ⇒ derivado de sus participantes (todos coinciden), NO "false"
+  const t = clone(mkMatch()); for (const tm of t.info.teams as Array<Record<string, unknown>>) delete tm.win;
+  const tr = run(t); if (!tr || tr.teams.find((x) => x.teamId === 100)?.win !== true || tr.teams.find((x) => x.teamId === 200)?.win !== false) { rows.push('INVENTA    team.win ausente no se derivó de los participantes'); fails++; }
+  // sin win en ningún lado ⇒ se rechaza
+  const t2 = clone(t); for (const pp of t2.info.participants as Array<Record<string, unknown>>) delete pp.win; if (run(t2)) { rows.push('INVENTA    win sin ninguna fuente aceptado'); fails++; }
+  // 9.2 ids sintéticos: sin identidad no hay partida (MATCH_0 / LCU_0 colisionarían en la deduplicación)
+  const noId = clone(mkMatch()); delete (noId.metadata as Record<string, unknown>).matchId; delete (noId.info as Record<string, unknown>).gameCreation;
+  if (run(noId)) { rows.push('ACEPTA    Riot sin matchId ni gameCreation (id sintético común)'); fails++; }
+  const withCreate = clone(noId); (withCreate.info as Record<string, unknown>).gameCreation = 1_790_000_000_000; const wc = run(withCreate);
+  if (!wc || wc.matchId !== 'MATCH_1790000000000') { rows.push('RECHAZA_VALIDO Riot sin matchId pero con gameCreation'); fails++; }
+  const lNo = clone(mkLcu()); delete (lNo as Record<string, unknown>).gameId; delete (lNo as Record<string, unknown>).gameCreation;
+  if (normalizeLcuMatchToPostGame(lNo as never, null, 'p0')) { rows.push('ACEPTA    LCU sin gameId ni gameCreation'); fails++; }
+  const a = run(withCreate)!.matchId; const b2 = clone(withCreate); (b2.info as Record<string, unknown>).gameCreation = 1_790_000_999_999; if (run(b2)!.matchId === a) { rows.push('COLISION  ids distintos dieron la misma firma'); fails++; }
+  // 9.3 timeline: xp/nivel ausentes o inválidos NO se inventan; un frame con CS/oro inválido o participante ausente se DESCARTA entero
+  // (jamás queda a medias: los análisis de equipo/fase sumarían un 0 inventado).
+  const frameOf = (mut: (pf: Record<string, unknown>) => void) => { const tl = mkTimeline(); mut((tl.info.frames[2] as any).participantFrames['1']); return run(mkMatch(), tl)!.timeline!.frames; };
+  const baseFrames = run(mkMatch(), mkTimeline())!.timeline!.frames;
+  for (const bad of ['x', {}, -4, true]) {
+    const lv = frameOf((pf) => { pf.level = bad; })[2]?.participants[1]; if (!lv || lv.level !== undefined) { rows.push(`INVENTA    level=${JSON.stringify(bad)} → ${lv?.level}`); fails++; }
+    const xp = frameOf((pf) => { pf.xp = bad; })[2]?.participants[1]; if (!xp || xp.xp !== undefined) { rows.push(`INVENTA    xp=${JSON.stringify(bad)} → ${xp?.xp}`); fails++; }
+    for (const f of ['minionsKilled', 'totalGold']) {
+      const fr = frameOf((pf) => { pf[f] = bad; });
+      if (fr.length !== baseFrames.length - 1 || fr.some((x) => Object.keys(x.participants).length !== Object.keys(baseFrames[0].participants).length)) { rows.push(`INCOMPLETO ${f}=${JSON.stringify(bad)}: el frame no se descartó entero (${fr.length}/${baseFrames.length})`); fails++; }
+    }
+  }
+  if (frameOf((pf) => { pf.level = 0; })[2]?.participants[1]?.level !== undefined) { rows.push('INVENTA    level=0 (no existe nivel 0) se conservó'); fails++; }
+  const okLv = frameOf((pf) => { pf.level = 7; pf.xp = '1200'; })[2]?.participants[1]; if (okLv?.level !== 7 || okLv?.xp !== 1200) { rows.push('RECHAZA_VALIDO level/xp válidos'); fails++; }
+  { const fr = frameOf((pf) => { delete pf.minionsKilled; delete pf.jungleMinionsKilled; }); if (fr.length !== baseFrames.length || fr[2].participants[1].minionsKilled !== 0) { rows.push('RECHAZA_VALIDO CS ausente (=0 por contrato)'); fails++; } }
+  // consumidor: si TODOS los frames quedan incompletos no hay series que sumar: el análisis degrada a "sin datos" (null), nunca a números con ceros
+  { const tl = mkTimeline(); for (const f of tl.info.frames as any[]) delete f.participantFrames['6'];
+    const rr = run(mkMatch(), tl)!; if (rr.timeline && rr.timeline.frames.length >= 2) { rows.push('INCOMPLETO frames sin el rival se conservaron'); fails++; }
+    const an = analyzePostGame(rr); const phases = (an as any).phases ?? (an as any).gamePhases ?? [];
+    for (const ph of phases) if (ph.available) { rows.push('INVENTA    fase disponible sin timeline completo'); fails++; }
+    const j = JSON.stringify(an, (_k, v) => (v === undefined ? '__undef__' : typeof v === 'number' && !Number.isFinite(v) ? '__nan__' : v));
+    if (/__nan__/.test(j)) { rows.push('ANALISIS  valores no finitos con timeline incompleto'); fails++; }
+    if (an.laning && (an.laning as any).csDiffAt10 != null) { rows.push('INVENTA    csDiffAt10 sin frames completos'); fails++; } }
+  // EOG sin gameId: el id es estable entre lecturas del mismo bloque (no depende del reloj) y distinto entre partidas distintas
+  { const e1 = clone(mkEog()); delete (e1 as Record<string, unknown>).gameId; const a1 = normalizeLcuEogToPostGame(e1 as never, 'p0'); await new Promise((r) => setTimeout(r, 5)); const a2 = normalizeLcuEogToPostGame(clone(e1) as never, 'p0');
+    if (!a1 || !a2 || a1.matchId !== a2.matchId) { rows.push(`INESTABLE EOG sin gameId: ${a1?.matchId} vs ${a2?.matchId}`); fails++; }
+    const e3 = clone(e1); (e3 as Record<string, unknown>).gameLength = 999; const a3 = normalizeLcuEogToPostGame(e3 as never, 'p0'); if (a3 && a1 && a3.matchId === a1.matchId) { rows.push('COLISION  EOG distintos con el mismo id'); fails++; } }
+  // 9.4 killerId: 0 legítimo (ejecución/torre), ausente e inválido ⇒ el mismo centinela "sin participante": nunca se atribuye a nadie
+  for (const kid of [0, undefined, null, 'x', {}]) {
+    const tk = mkTimeline(); const ev = (tk.info.frames[1] as any).events[0]; if (kid === undefined) delete ev.killerId; else ev.killerId = kid;
+    const r = run(mkMatch(), tk)!; const kill = r.timeline!.events.find((x) => x.type === 'CHAMPION_KILL' && x.timestampMs === ev.timestamp) as { killerId: number } | undefined;
+    if (!kill || kill.killerId !== 0) { rows.push(`KILLER    killerId=${JSON.stringify(kid)} → ${kill?.killerId}`); fails++; }
+  }
+}
 console.log(rows.join('\n'));
 if (fails) { console.log(`\nFAIL ${fails} hallazgos`); process.exit(1); }
 console.log('test_external_contracts OK');

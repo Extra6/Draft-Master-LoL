@@ -44,14 +44,29 @@ try {
   await send('Page.navigate', { url: origin + '/' });
   await sleep(4000);
 
-  let blank = 0, clicks = 0;
+  let clicks = 0, noTargetSince = null; const history = [];
   for (let s = 0; s < STEPS; s++) {
     // Lista de elementos clicables visibles (excluye enlaces externos, descargas y cierre de sesión).
     const targets = await ev(`(()=>{const out=[];for(const e of document.querySelectorAll('button,[role=button],input[type=checkbox],select,a[href^="#"],summary')){const r=e.getBoundingClientRect();if(r.width<8||r.height<8||r.bottom<0||r.top>innerHeight||e.disabled)continue;const t=(e.innerText||e.title||e.ariaLabel||'').toLowerCase();if(/cerrar sesi|salir|eliminar|borrar|descargar|exportar|logout|delete|reset|limpiar todo/.test(t))continue;out.push([Math.round(r.x+r.width/2),Math.round(r.y+r.height/2)]);}return out})()`);
-    if (!targets || !targets.length) { await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' }); await sleep(200); if (++blank > 5) { errors.push('Sin elementos interactivos visibles (pantalla en blanco o bloqueada)'); break; } continue; }
-    blank = 0;
+    if (!targets || !targets.length) {
+      // Sin interactivos en el viewport hay DOS situaciones distintas que no se deben confundir:
+      //  (a) pantalla en blanco real (casi sin texto) ⇒ fallo explícito si persiste;
+      //  (b) hay contenido pero nada clicable a la vista (página desplazada, modal sin controles, chunk lazy cargando) ⇒ se intenta
+      //      recuperar (Escape + volver arriba) y solo es fallo si NO hay recuperación en una ventana de tiempo REAL (no de iteraciones).
+      const st = await ev(`(()=>({len:(document.body?document.body.innerText:'').trim().length,y:scrollY,h:document.documentElement.scrollHeight,hash:location.hash,dialog:!!document.querySelector('[role=dialog],[aria-modal=true]'),btn:document.querySelectorAll('button').length}))()`);
+      noTargetSince ??= Date.now();
+      await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
+      await ev('window.scrollTo(0,0)');
+      await sleep(200);
+      const waited = Date.now() - noTargetSince;
+      if (st && st.len <= 20 && waited > 5000) { errors.push(`Pantalla en blanco (texto=${st.len}) durante ${waited} ms tras el paso ${s}. Últimas acciones: ${JSON.stringify(history)}`); break; }
+      if (waited > 15000) { errors.push(`Sin elementos interactivos visibles durante ${waited} ms aun tras Escape y scroll arriba (estado=${JSON.stringify(st)}). Últimas acciones: ${JSON.stringify(history)}`); break; }
+      continue;
+    }
+    noTargetSince = null;
     const [x, y] = targets[Math.floor(rnd() * targets.length)];
     const roll = rnd();
+    history.push(`${s}:${Math.round(roll * 100)}@${x},${y}`); if (history.length > 8) history.shift();
     if (roll < 0.06) { await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' }); }
     else if (roll < 0.12) { await send('Input.insertText', { text: ['a', 'Ahri', 'zz', "K'Sante", ' '][Math.floor(rnd() * 5)] }); }
     else { for (const t of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type: t, x, y, button: 'left', clickCount: 1 }); clicks++; }
