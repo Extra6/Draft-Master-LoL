@@ -2,30 +2,71 @@
  * @license
  * SPDX-License-Identifier: Apache-2.0
  *
- * Builds inteligentes: dado tu campeón y el equipo rival, decide qué NECESIDADES tiene la partida
- * (anti-curación, anti-escudo, armadura/RM, penetración, anti-CC…) y elige ítems reales del parche
- * vigente que las cubren, clasificándolos por su texto oficial de Data Dragon.
- * Procedencia de cada línea:
- *  - DATA: texto/estadísticas oficiales (kit del rival en ddragonAbilityFacts, descripción del ítem).
- *  - READING: umbral de decisión de Draftmaster sobre esos datos (no es winrate de ítems).
- * No hay winrate por ítem en los datos Diamante 4+ actuales: no se inventa.
+ * Builds inteligentes: dado tu campeón, su rol y el equipo rival, decide qué NECESIDADES tiene la partida
+ * (anti-curación, anti-escudo, armadura/RM, penetración porcentual, anti-CC…) y elige ítems reales del parche
+ * vigente que las cubren, priorizando evidencia histórica real de Diamante 4+ (ladderBuilds.json) y
+ * etiquetando de forma explícita las sugerencias teóricas (0 partidas observadas).
  */
 import DD from '../data/ddragonAbilityFacts.json';
 import { getChampionCapabilities, normalizeId } from '../utils/championCapabilities';
 import type { Role } from '../types';
-import type { ItemInfo } from './itemCatalog';
+import type { CompactBuild } from '../ladder/builds';
+import type { ItemCatalog, ItemInfo } from './itemCatalog';
+import {
+  classifyItem,
+  eligibleCompletedItems,
+  eligibleSituationalComponents,
+  itemExclusiveGroup,
+  type ItemClass,
+  type ItemNeed,
+  type ItemOffense,
+  type ItemProperty,
+} from './itemSemantics';
+import {
+  buildItemEvidence,
+  resolveChampionBuildProfile,
+  semanticNeedFitScore,
+  theoreticalItemFitsProfile,
+  type ChampionBuildProfile,
+  type ChampionPlaystyle,
+  type ItemEvidence,
+} from './buildEngine';
+import { resolveBuildSource } from './ladderBuilds';
 
-export type ItemNeed = 'ANTI_HEAL' | 'ANTI_SHIELD' | 'ARMOR' | 'MAGIC_RESIST' | 'ARMOR_PEN' | 'MAGIC_PEN' | 'ANTI_CC';
+export {
+  classifyItem,
+  itemExclusiveGroup,
+  type ItemClass,
+  type ItemNeed,
+  type ItemOffense,
+  type ItemProperty,
+};
+
 export type BuildProvenance = 'DATA' | 'READING';
 
 export interface NeedReport { need: ItemNeed; weight: number; reason: string; provenance: BuildProvenance; champions: string[] }
-export interface ItemPick { id: string; name: string; need: ItemNeed; score: number; why: string; goldTotal: number }
+export interface ItemPick {
+  id: string;
+  name: string;
+  need: ItemNeed;
+  score: number;
+  why: string;
+  goldTotal: number;
+  isComponent?: boolean;
+  evidence: ItemEvidence;
+}
 export interface BuildAdvice {
   champion: string;
   role: Role;
   patch: string;
   ownDamage: 'PHYSICAL' | 'MAGIC' | 'MIXED';
+  profile: ChampionBuildProfile;
+  /** Partidas ponderadas del campeón+rol (0 si no hay historial). NO equivale al soporte individual de cada ítem. */
+  champRoleGamesWeighted: number;
+  /** Partidas reales sin ponderar del campeón+rol (null si no hay dato). */
+  champRoleGamesRaw: number | null;
   needs: NeedReport[];
+  uncoveredNeeds: ItemNeed[];
   picks: ItemPick[];
   alternatives: Partial<Record<ItemNeed, ItemPick[]>>;
   summary: string;
@@ -78,51 +119,22 @@ export function enemyTraits(enemyIds: string[]): EnemyTraits {
   return t;
 }
 
-const strip = (s: string) => s.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
-
-export interface ItemClass { needs: ItemNeed[]; offense: 'PHYSICAL' | 'MAGIC' | 'NONE'; completed: boolean }
-
-/** Clasifica un ítem por su texto y estadísticas oficiales. Sin nombres fijos. */
-export function classifyItem(it: ItemInfo): ItemClass {
-  const text = strip(`${it.description} ${it.plaintext ?? ''}`);
-  const s = it.stats;
-  const needs: ItemNeed[] = [];
-  if (/grievous wounds/i.test(text)) needs.push('ANTI_HEAL');
-  if (/shield[^.]{0,70}(reduc|weaken)|(reduc|weaken)[^.]{0,70}shield/i.test(text) && !/spell shield/i.test(text)) needs.push('ANTI_SHIELD');
-  if ((s.FlatArmorMod ?? 0) >= 30) needs.push('ARMOR');
-  if ((s.FlatSpellBlockMod ?? 0) >= 30) needs.push('MAGIC_RESIST');
-  if (/armor penetration|lethality|ignores? [^.]{0,20}armor|reduces? [^.]{0,30}armor/i.test(text)) needs.push('ARMOR_PEN');
-  if (/magic penetration|reduces? [^.]{0,30}magic resist/i.test(text)) needs.push('MAGIC_PEN');
-  if (/tenacity|cleanses?|removes? all (?:crowd|CC)/i.test(text)) needs.push('ANTI_CC');
-  const offense = (s.FlatPhysicalDamageMod ?? 0) > 0 || /lethality|armor penetration/i.test(text) ? 'PHYSICAL'
-    : (s.FlatMagicDamageMod ?? 0) > 0 || /magic penetration|ability power/i.test(text) ? 'MAGIC' : 'NONE';
-  const completed = it.purchasable && it.onSummonersRift && it.goldTotal >= 2200 && it.into.length === 0
-    && !it.tags.includes('Boots') && !it.tags.includes('Consumable') && !it.tags.includes('Trinket') && !it.tags.includes('Jungle');
-  return { needs, offense, completed };
-}
-
-/**
- * Grupo excluyente o de pasiva única no acumulable de un ítem (derivado de su texto oficial DDragon).
- * Permite evitar recomendaciones imposibles/redundantes (ej. LDR + Mortal Reminder, Maw + Sterak, Sunfire + Hollow Radiance).
- */
-export function itemExclusiveGroup(it: ItemInfo): string | null {
-  const desc = strip(it.description).toLowerCase();
-  const name = it.name.toLowerCase();
-  if (it.tags.includes('Boots')) return 'BOOTS';
-  if (/\blifeline\b/.test(desc)) return 'LIFELINE';
-  if (/%?\s*armor penetration/.test(desc) && (name.includes('lord dominik') || name.includes('mortal reminder') || name.includes('serylda') || name.includes('terminus') || /last whisper/.test(desc))) return 'ARMOR_PEN_PCT';
-  if (/%?\s*magic penetration/.test(desc) && (name.includes('void staff') || name.includes('cryptbloom') || /\bblight\b/.test(desc))) return 'MAGIC_PEN_PCT';
-  if (/\bmanaflow\b|\bawe\b/.test(desc) || name.includes('archangel') || name.includes('manamune') || name.includes('fimbulwinter') || name.includes('muramana') || name.includes('seraph')) return 'TEAR';
-  if (/\bcleave\b/.test(desc) && (name.includes('hydra') || name.includes('tiamat'))) return 'HYDRA';
-  if (/\bimmolate\b/.test(desc) && (name.includes('sunfire') || name.includes('hollow radiance') || name.includes('bami'))) return 'IMMOLATE';
-  if (/\bspellblade\b/.test(desc)) return 'SPELLBLADE';
-  return null;
-}
-
 const NEED_ORDER: ItemNeed[] = ['ANTI_HEAL', 'ARMOR_PEN', 'MAGIC_PEN', 'ANTI_SHIELD', 'ARMOR', 'MAGIC_RESIST', 'ANTI_CC'];
 
+export interface ComputeNeedsOptions {
+  /** Perfil funcional observado; cuando es UTILITY_TANK no se exige penetración anti-tanque salvo evidencia histórica. */
+  playstyle?: ChampionPlaystyle;
+  /** true cuando el campeón realmente compra penetración porcentual en su historial. */
+  hasHistoricalArmorPen?: boolean;
+  hasHistoricalMagicPen?: boolean;
+}
+
 /** Necesidades de la partida con su peso (0..1) y razón con procedencia. */
-export function computeNeeds(ownDamage: 'PHYSICAL' | 'MAGIC' | 'MIXED', tr: EnemyTraits): NeedReport[] {
+export function computeNeeds(
+  ownDamage: 'PHYSICAL' | 'MAGIC' | 'MIXED',
+  tr: EnemyTraits,
+  opts?: ComputeNeedsOptions,
+): NeedReport[] {
   const out: NeedReport[] = [];
   const healScore = tr.healers.reduce((a, h) => a + (h.slots >= 2 ? 1 : 0.5), 0);
   if (healScore >= 1) out.push({ need: 'ANTI_HEAL', weight: Math.min(1, healScore / 2.5), provenance: 'DATA', champions: tr.healers.map((h) => h.id),
@@ -132,8 +144,15 @@ export function computeNeeds(ownDamage: 'PHYSICAL' | 'MAGIC' | 'MIXED', tr: Enem
     reason: `Varios escudos en el equipo rival (${tr.shielders.map((h) => h.id).join(', ')}).` });
   if (tr.tanks.length >= 2) {
     const w = Math.min(1, tr.tanks.length / 3);
-    if (ownDamage !== 'MAGIC') out.push({ need: 'ARMOR_PEN', weight: w, provenance: 'READING', champions: tr.tanks, reason: `${tr.tanks.length} rivales de frontline (${tr.tanks.join(', ')}): la penetración de armadura rinde más que el daño bruto.` });
-    if (ownDamage !== 'PHYSICAL') out.push({ need: 'MAGIC_PEN', weight: w, provenance: 'READING', champions: tr.tanks, reason: `${tr.tanks.length} rivales de frontline (${tr.tanks.join(', ')}): la penetración mágica rinde más que el daño bruto.` });
+    const isUtilTank = opts?.playstyle === 'UTILITY_TANK';
+    if (ownDamage !== 'MAGIC' && (!isUtilTank || opts?.hasHistoricalArmorPen)) {
+      out.push({ need: 'ARMOR_PEN', weight: w, provenance: 'READING', champions: tr.tanks,
+        reason: `${tr.tanks.length} rivales de frontline (${tr.tanks.join(', ')}): la penetración de armadura porcentual rinde más que el daño bruto.` });
+    }
+    if (ownDamage !== 'PHYSICAL' && (!isUtilTank || opts?.hasHistoricalMagicPen)) {
+      out.push({ need: 'MAGIC_PEN', weight: w, provenance: 'READING', champions: tr.tanks,
+        reason: `${tr.tanks.length} rivales de frontline (${tr.tanks.join(', ')}): la penetración mágica porcentual rinde más que el daño bruto.` });
+    }
   }
   const total = tr.physical + tr.magic;
   if (total >= 3) {
@@ -145,39 +164,176 @@ export function computeNeeds(ownDamage: 'PHYSICAL' | 'MAGIC' | 'MIXED', tr: Enem
   return out.sort((a, b) => b.weight - a.weight || NEED_ORDER.indexOf(a.need) - NEED_ORDER.indexOf(b.need));
 }
 
-function fits(cls: ItemClass, own: 'PHYSICAL' | 'MAGIC' | 'MIXED'): boolean {
-  if (cls.offense === 'NONE' || own === 'MIXED') return true;
-  return cls.offense === own;
+export interface BuildAdviceOptions {
+  /** Build histórica ya resuelta; si se omite se consulta `resolveBuildSource(championId, role)`. */
+  build?: CompactBuild | null;
+  isFallbackToPrimary?: boolean;
+  lowSample?: boolean;
 }
 
-export function buildAdvice(championId: string, role: Role, enemyIds: string[], catalog: { version: string; items: ItemInfo[] }): BuildAdvice {
-  const cap = getChampionCapabilities(championId);
-  const style = cap.damageProfile.primaryStyle;
-  const own: 'PHYSICAL' | 'MAGIC' | 'MIXED' = style === 'PHYSICAL' ? 'PHYSICAL' : style === 'MAGIC' ? 'MAGIC' : 'MIXED';
-  const tr = enemyTraits(enemyIds);
-  const needs = computeNeeds(own, tr);
-  const classed = catalog.items.map((it) => ({ it, cls: classifyItem(it) })).filter((x) => x.cls.completed && fits(x.cls, own));
-  const alternatives: Partial<Record<ItemNeed, ItemPick[]>> = {};
-  for (const n of needs) {
-    const cands = classed.filter((x) => x.cls.needs.includes(n.need))
-      // Prefiere ítems que además coinciden con tu tipo de daño (ofensa) y cubren más necesidades activas.
-      .map((x) => {
-        const extra = x.cls.needs.filter((k) => k !== n.need && needs.some((m) => m.need === k)).length;
-        const offense = x.cls.offense !== 'NONE' ? 1 : 0;
-        return { it: x.it, score: n.weight * 100 + extra * 12 + offense * 8 - x.it.goldTotal / 1000 };
-      })
-      .sort((a, b) => b.score - a.score || a.it.name.localeCompare(b.it.name))
-      .slice(0, 3);
-    alternatives[n.need] = cands.map(({ it, score }) => ({ id: it.id, name: it.name, need: n.need, score: Math.round(score), goldTotal: it.goldTotal, why: n.reason }));
+const shrunkWr = (n: number, w: number, k = 25) => (w + 0.5 * k) / (n + k);
+
+export function buildAdvice(
+  championId: string,
+  role: Role,
+  enemyIds: string[],
+  catalog: ItemCatalog,
+  opts?: BuildAdviceOptions,
+): BuildAdvice {
+  const byId = new Map(catalog.items.map((it) => [it.id, it]));
+  let build: CompactBuild | null = null;
+  let isFallbackToPrimary = false;
+  let lowSample = false;
+  if (opts && opts.build !== undefined) {
+    build = opts.build;
+    isFallbackToPrimary = Boolean(opts.isFallbackToPrimary);
+    lowSample = Boolean(opts.lowSample);
+  } else {
+    const src = resolveBuildSource(championId, role, undefined, undefined, catalog);
+    build = src.build;
+    isFallbackToPrimary = src.isFallbackToPrimary;
+    lowSample = src.lowSample;
   }
+
+  const profile = resolveChampionBuildProfile(championId, build, byId, { isFallbackToPrimary, lowSample });
+  const own = profile.damageProfile;
+
+  // Historial individual por ítem dentro del campeón+rol (incluye componentes situacionales reales).
+  const ladderStats = new Map<string, { n: number; w: number }>();
+  let hasHistoricalArmorPen = false;
+  let hasHistoricalMagicPen = false;
+  if (build && build.n > 0) {
+    for (const [id, n, w] of build.items) {
+      const key = String(id);
+      ladderStats.set(key, { n, w });
+      const it = byId.get(key);
+      if (!it) continue;
+      const cls = classifyItem(it);
+      if (!cls.completed) continue;
+      if (cls.properties.includes('ARMOR_PEN_PCT') && n / build.n >= 0.03) hasHistoricalArmorPen = true;
+      if (cls.properties.includes('MAGIC_PEN_PCT') && n / build.n >= 0.03) hasHistoricalMagicPen = true;
+    }
+  }
+
+  const tr = enemyTraits(enemyIds);
+  const needs = computeNeeds(own, tr, {
+    playstyle: profile.playstyle,
+    hasHistoricalArmorPen,
+    hasHistoricalMagicPen,
+  });
+
+  const completedPool = eligibleCompletedItems(catalog);
+  const componentPool = eligibleSituationalComponents(catalog);
+  const allEligible = [...completedPool, ...componentPool];
+
+  const alternatives: Partial<Record<ItemNeed, ItemPick[]>> = {};
+  const uncoveredNeeds: ItemNeed[] = [];
+
+  for (const n of needs) {
+    const matching = allEligible.filter((x) => x.cls.needs.includes(n.need));
+    // Separación estricta: primero candidatos con historial real; solo si no hay ninguno se evalúan teóricos compatibles.
+    const historical = matching.filter((x) => {
+      const st = ladderStats.get(x.it.id);
+      return Boolean(st && st.n > 0 && build && build.n > 0);
+    });
+
+    const rankedHistorical = historical
+      .map((x) => {
+        const st = ladderStats.get(x.it.id)!;
+        const pr = st.n / build!.n;
+        const wr = shrunkWr(st.n, st.w);
+        const extra = x.cls.needs.filter((k) => k !== n.need && needs.some((m) => m.need === k)).length;
+        const fit = semanticNeedFitScore(x.cls, n.need, profile);
+        // Prioriza soporte real (pickRate), ajuste suave de winrate y adecuación semántica.
+        const score = 100 + pr * 60 + (wr - 0.5) * 40 + fit * 0.4 + extra * 8 - (x.cls.situationalComponent ? 2 : 0);
+        const evidence = buildItemEvidence({
+          build,
+          itemGamesWeighted: st.n,
+          itemWinsWeighted: st.w,
+          provenance: 'LADDER_HISTORY',
+          isFallbackToPrimary,
+        });
+        return { it: x.it, cls: x.cls, score, evidence };
+      })
+      .sort((a, b) => b.score - a.score || a.it.name.localeCompare(b.it.name));
+
+    let chosen = rankedHistorical;
+    if (chosen.length === 0) {
+      // Sin historial específico: solo candidatos teóricamente compatibles con el perfil funcional.
+      const theoretical = matching
+        .filter((x) => theoreticalItemFitsProfile(x.cls, profile))
+        .map((x) => {
+          const extra = x.cls.needs.filter((k) => k !== n.need && needs.some((m) => m.need === k)).length;
+          const fit = semanticNeedFitScore(x.cls, n.need, profile);
+          // Para anti-curación en utilidad/tanque sin historial, preferir componente barato (800g) o ítem defensivo antes que carry AP/AD.
+          const compBonus = n.need === 'ANTI_HEAL' && profile.playstyle === 'UTILITY_TANK' && x.cls.situationalComponent ? 12 : 0;
+          const score = n.weight * 30 + fit + extra * 8 + compBonus - (x.it.goldTotal / 10000);
+          const evidence = buildItemEvidence({
+            build,
+            itemGamesWeighted: 0,
+            itemWinsWeighted: 0,
+            provenance: 'THEORETICAL',
+            isFallbackToPrimary,
+          });
+          return { it: x.it, cls: x.cls, score, evidence };
+        })
+        .sort((a, b) => b.score - a.score || a.it.name.localeCompare(b.it.name));
+      chosen = theoretical;
+    }
+
+    if (chosen.length === 0) {
+      uncoveredNeeds.push(n.need);
+      alternatives[n.need] = [];
+      continue;
+    }
+
+    alternatives[n.need] = chosen.slice(0, 3).map(({ it, cls, score, evidence }) => ({
+      id: it.id,
+      name: it.name,
+      need: n.need,
+      score: Math.round(score),
+      goldTotal: it.goldTotal,
+      why: n.reason,
+      ...(cls.situationalComponent ? { isComponent: true } : {}),
+      evidence,
+    }));
+  }
+
   const seen = new Set<string>();
+  const usedGroups = new Set<string>();
   const picks: ItemPick[] = [];
   for (const n of needs) {
-    const first = (alternatives[n.need] ?? []).find((p) => !seen.has(p.id));
-    if (first) { seen.add(first.id); picks.push(first); }
+    const first = (alternatives[n.need] ?? []).find((p) => {
+      if (seen.has(p.id)) return false;
+      const info = byId.get(p.id);
+      const grp = info ? itemExclusiveGroup(info) : null;
+      return !(grp && usedGroups.has(grp));
+    });
+    if (first) {
+      seen.add(first.id);
+      const info = byId.get(first.id);
+      const grp = info ? itemExclusiveGroup(info) : null;
+      if (grp) usedGroups.add(grp);
+      picks.push(first);
+    }
   }
+
   const summary = needs.length === 0
     ? 'Sin necesidades marcadas contra este equipo: usa tu build estándar.'
     : `Prioridades: ${needs.slice(0, 3).map((n) => n.need).join(' > ')}.`;
-  return { champion: championId, role, patch: catalog.version, ownDamage: own, needs, picks, alternatives, summary };
+
+  return {
+    champion: championId,
+    role,
+    patch: catalog.version,
+    ownDamage: own,
+    profile,
+    champRoleGamesWeighted: build ? Math.round(build.n) : 0,
+    champRoleGamesRaw: build?.raw ?? null,
+    needs,
+    uncoveredNeeds,
+    picks,
+    alternatives,
+    summary,
+  };
 }

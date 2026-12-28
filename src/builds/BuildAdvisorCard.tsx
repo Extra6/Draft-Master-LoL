@@ -19,14 +19,22 @@ export default function BuildAdvisorCard({ champion, role, enemies, catalog: inj
     loadItemCatalog().then((c) => { if (on) setCatalog(c); }).catch(() => { if (on) setFailed(true); });
     return () => { on = false; };
   }, [injected]);
-  const advice = useMemo(() => (catalog ? buildAdvice(champion, role, enemies, catalog) : null), [catalog, champion, role, enemies.join('|')]);
   const src = useMemo(() => resolveBuildSource(champion, role, undefined, undefined, catalog), [champion, role, catalog]);
+  const advice = useMemo(
+    () => (catalog ? buildAdvice(champion, role, enemies, catalog, {
+      build: src.build,
+      isFallbackToPrimary: src.isFallbackToPrimary,
+      lowSample: src.lowSample,
+    }) : null),
+    [catalog, champion, role, enemies.join('|'), src.build, src.isFallbackToPrimary, src.lowSample],
+  );
   const stateClass =
     src.state === 'DATOS' ? 'border-emerald-400/40 bg-emerald-500/10 text-emerald-200'
       : src.state === 'SIN_BUILD_FIABLE' ? 'border-rose-400/40 bg-rose-500/10 text-rose-200'
         : 'border-amber-400/40 bg-amber-500/10 text-amber-200';
   const stateLabel =
-    src.state === 'DATOS' ? t('ovl.state.DATOS', { n: src.games })
+    src.state === 'DATOS'
+      ? (src.build?.raw ? t('build.ev.roleSample', { n: src.games, raw: src.build.raw }) : t('ovl.state.DATOS', { n: src.games }))
       : src.state === 'MUESTRA_BAJA' ? t('ovl.state.MUESTRA_BAJA', { n: src.games })
         : src.state === 'FALLBACK' ? t('ovl.state.FALLBACK', { primary: src.sourceRole, n: src.games })
           : t('ovl.state.SIN_BUILD_FIABLE');
@@ -57,14 +65,37 @@ export default function BuildAdvisorCard({ champion, role, enemies, catalog: inj
               <span className={`ml-1 text-[9px] uppercase ${PROV_STYLE[n.provenance]}`}>[{t(n.provenance === 'DATA' ? 'coach.prov.DATA' : 'coach.prov.READING')}]</span>
               <span className="text-lo-silver"> · {n.reason}</span>
             </div>
-            <div className="flex flex-wrap gap-2 mt-1">
-              {shown.map((p, i) => (
-                <span key={p.id} data-testid="build-item" className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border ${i === 0 ? 'border-lo-gold/50 text-lo-beige' : 'border-white/10 text-lo-silver'}`}>
-                  {catalog && <img src={itemIconUrl(catalog.version, p.id)} alt="" width={18} height={18} className="rounded" draggable={false} />}
-                  {p.name}
-                </span>
-              ))}
-            </div>
+            {shown.length === 0 ? (
+              <div data-testid="build-need-uncovered" className="mt-1 text-[10px] text-lo-silver/80 italic">{t('build.ev.uncovered')}</div>
+            ) : (
+              <div className="flex flex-wrap gap-2 mt-1">
+                {shown.map((p, i) => {
+                  const isTheory = p.evidence.provenance === 'THEORETICAL';
+                  const evText = isTheory
+                    ? t('build.ev.theoretical')
+                    : t('build.ev.history', { pr: p.evidence.pickRate ?? 0, n: p.evidence.itemGamesWeighted });
+                  return (
+                    <span
+                      key={p.id}
+                      data-testid="build-item"
+                      data-provenance={p.evidence.provenance}
+                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border ${
+                        isTheory
+                          ? 'border-dashed border-amber-400/50 bg-amber-500/5 text-amber-100'
+                          : i === 0
+                            ? 'border-lo-gold/50 text-lo-beige'
+                            : 'border-white/10 text-lo-silver'
+                      }`}
+                    >
+                      {catalog && <img src={itemIconUrl(catalog.version, p.id)} alt="" width={18} height={18} className="rounded" draggable={false} />}
+                      <span>{p.name}</span>
+                      {p.isComponent && <span className="text-[9px] uppercase text-sky-300">[{t('build.ev.component')}]</span>}
+                      <span className={`text-[9px] font-mono ${isTheory ? 'text-amber-300' : 'text-emerald-300/90'}`}>{evText}</span>
+                    </span>
+                  );
+                })}
+              </div>
+            )}
           </div>
         );
       })}

@@ -82,16 +82,20 @@ for (const champ of OFFICIAL_173_CHAMPIONS) {
         if (seenAdv.has(p.id)) record('B3_ADV_DUP', cr, sc.id, info.name);
         seenAdv.add(p.id);
         const cls = classifyItem(info);
-        if (own === 'PHYSICAL' && cls.offense === 'MAGIC') record('B2_ADV_PHYS_AP', cr, sc.id, info.name);
-        if (own === 'MAGIC' && cls.offense === 'PHYSICAL') record('B2_ADV_MAG_AD', cr, sc.id, info.name);
+        if (p.evidence.provenance === 'THEORETICAL') {
+          if (adv.ownDamage === 'PHYSICAL' && cls.offense === 'MAGIC') record('B2_ADV_PHYS_AP', cr, sc.id, info.name);
+          if (adv.ownDamage === 'MAGIC' && cls.offense === 'PHYSICAL') record('B2_ADV_MAG_AD', cr, sc.id, info.name);
+        }
       }
       for (const [need, arr] of Object.entries(adv.alternatives)) {
         for (const p of arr ?? []) {
           const info = BY_ID.get(p.id);
           if (!info) { record('B1_ALT_MISSING', cr, sc.id, `${need}:${p.id}`); continue; }
           const cls = classifyItem(info);
-          if (own === 'PHYSICAL' && cls.offense === 'MAGIC') record('B2_ALT_PHYS_AP', cr, sc.id, `${need}:${info.name}`);
-          if (own === 'MAGIC' && cls.offense === 'PHYSICAL') record('B2_ALT_MAG_AD', cr, sc.id, `${need}:${info.name}`);
+          if (p.evidence.provenance === 'THEORETICAL') {
+            if (adv.ownDamage === 'PHYSICAL' && cls.offense === 'MAGIC') record('B2_ALT_PHYS_AP', cr, sc.id, `${need}:${info.name}`);
+            if (adv.ownDamage === 'MAGIC' && cls.offense === 'PHYSICAL') record('B2_ALT_MAG_AD', cr, sc.id, `${need}:${info.name}`);
+          }
         }
       }
 

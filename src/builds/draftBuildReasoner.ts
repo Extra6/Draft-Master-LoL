@@ -13,6 +13,15 @@ import type { CompactBuild } from '../ladder/builds';
 import { getChampionCapabilities, normalizeId } from '../utils/championCapabilities';
 import type { ItemCatalog, ItemInfo, RuneCatalog, RuneInfo } from './itemCatalog';
 import { classifyItem, computeNeeds, enemyTraits, itemExclusiveGroup, type ItemNeed } from './buildAdvisor';
+import { eligibleCompletedItems, eligibleSituationalComponents } from './itemSemantics';
+import {
+  buildItemEvidence,
+  resolveChampionBuildProfile,
+  semanticNeedFitScore,
+  theoreticalItemFitsProfile,
+  type ChampionBuildProfile,
+  type ItemEvidence,
+} from './buildEngine';
 import DD from '../data/ddragonAbilityFacts.json';
 
 const FACTS = (DD as unknown as { champions: Record<string, { tags?: string[] }> }).champions;
@@ -109,8 +118,6 @@ export const LOW_SAMPLE_RUNE_MIN_GAMES = 8;
 export const LOW_SAMPLE_RUNE_MIN_SHARE = 0.30;
 
 const K = 25;
-/** Partidas mínimas de un ítem para que una sustitución por necesidad del kit rival cuente como respaldada. */
-export const MIN_SWAP_GAMES = 30;
 const shrunk = (n: number, w: number, k = K) => (w + 0.5 * k) / (n + k);
 
 export function recommendRunes(
@@ -172,21 +179,84 @@ export function recommendRunes(
 
 // ───────────── Camino de ítems ─────────────
 export type ItemWhy = { code: 'popular' | 'ctxLift' | 'need' | 'altCore' | 'boots'; params?: Record<string, string | number> };
-export interface PathItem { id: number; name: string; pickRate?: number; winRate?: number; why: ItemWhy[] }
-export interface BuildOption { key: 'standard' | 'adapted' | 'alt'; items: PathItem[]; boots: PathItem | null; summary: ItemNeed[]; ownDamage: 'AP' | 'AD' | 'MIX' }
+export interface PathItem {
+  id: number;
+  name: string;
+  pickRate?: number;
+  winRate?: number;
+  why: ItemWhy[];
+  evidence?: ItemEvidence;
+}
+export interface SituationalSuggestion {
+  id: number;
+  name: string;
+  need: ItemNeed;
+  isComponent: boolean;
+  evidence: ItemEvidence;
+}
+export interface BuildOption {
+  key: 'standard' | 'adapted' | 'alt';
+  items: PathItem[];
+  boots: PathItem | null;
+  summary: ItemNeed[];
+  ownDamage: 'AP' | 'AD' | 'MIX';
+  profile?: ChampionBuildProfile;
+  /** Sugerencias situacionales (componentes reales o ítems teóricos de 0 partidas) separadas de la build histórica. */
+  situational?: SituationalSuggestion[];
+  /** Necesidades del draft sin cobertura histórica ni alternativa teórica compatible. */
+  uncoveredNeeds?: ItemNeed[];
+}
 
-export interface ItemCtx { adjustments: { key: string; label: string; up: { id: number; lift: number }[]; down: { id: number; lift: number }[]; raw: number }[] }
+export interface ItemCtx {
+  adjustments: {
+    key: string;
+    label: string;
+    up: { id: number; lift: number; games?: number; winRate?: number }[];
+    down: { id: number; lift: number; games?: number; winRate?: number }[];
+    raw: number;
+  }[];
+  isFallbackToPrimary?: boolean;
+  lowSample?: boolean;
+}
 
 export function recommendBuilds(b: CompactBuild, items: ItemCatalog | null, champion: string, enemies: string[], ctx: ItemCtx): BuildOption[] {
   if (!items) return [];
   const byId = new Map(items.items.map((i) => [i.id, i]));
   const rows = b.items.map(([id, n, w]) => ({ id, n, w, it: byId.get(String(id)) })).filter((r): r is typeof r & { it: ItemInfo } => !!r.it);
   const finals = rows.filter((r) => classifyItem(r.it).completed);
-  const bootsRows = rows.filter((r) => r.it.tags.includes('Boots') && r.it.goldTotal >= 800);
+  const compRows = rows.filter((r) => classifyItem(r.it).situationalComponent);
+  const bootsRows = rows.filter((r) => r.it.tags.includes('Boots') && r.it.goldTotal >= 800 && r.it.purchasable && r.it.onSummonersRift);
   if (finals.length === 0) return [];
-  const apShare = (() => { let a = 0, t = 0; for (const r of finals) { const o = classifyItem(r.it).offense; if (o === 'NONE') continue; t += r.n; if (o === 'MAGIC') a += r.n; } return t ? a / t : 0.5; })();
-  const ownDamage: BuildOption['ownDamage'] = apShare >= 0.65 ? 'AP' : apShare <= 0.35 ? 'AD' : 'MIX';
-  const pi = (r: { id: number; n: number; w: number; it: ItemInfo }, why: ItemWhy[]): PathItem => ({ id: r.id, name: r.it.name, pickRate: Math.round((r.n / b.n) * 1000) / 10, winRate: Math.round((r.w / r.n) * 1000) / 10, why });
+
+  const profile = resolveChampionBuildProfile(champion, b, byId, {
+    isFallbackToPrimary: ctx.isFallbackToPrimary,
+    lowSample: ctx.lowSample,
+  });
+  const ownDamage: BuildOption['ownDamage'] = profile.damageProfile === 'MAGIC'
+    ? 'AP'
+    : profile.damageProfile === 'PHYSICAL'
+      ? 'AD'
+      : 'MIX';
+
+  const makeEvidence = (r: { n: number; w: number }, prov: ItemEvidence['provenance'] = 'LADDER_HISTORY', contextRaw?: number): ItemEvidence =>
+    buildItemEvidence({
+      build: b,
+      itemGamesWeighted: r.n,
+      itemWinsWeighted: r.w,
+      provenance: prov,
+      isFallbackToPrimary: ctx.isFallbackToPrimary,
+      contextRaw,
+    });
+
+  const pi = (r: { id: number; n: number; w: number; it: ItemInfo }, why: ItemWhy[]): PathItem => ({
+    id: r.id,
+    name: r.it.name,
+    pickRate: Math.round((r.n / b.n) * 1000) / 10,
+    winRate: Math.round((r.w / r.n) * 1000) / 10,
+    why,
+    evidence: makeEvidence(r, 'LADDER_HISTORY'),
+  });
+
   const popular = [...finals].sort((a, c) => c.n - a.n);
   const pickUniqueItems = <T extends { id: number }>(list: T[], limit: number, seed: T[] = []): T[] => {
     const outList: T[] = [...seed];
@@ -212,53 +282,159 @@ export function recommendBuilds(b: CompactBuild, items: ItemCatalog | null, cham
   const std = pickUniqueItems(popular, 5).map((r) => pi(r, [{ code: 'popular' }]));
   const bestBoots = (needArmor: boolean, needMr: boolean) => {
     const sc = (r: (typeof bootsRows)[number]) => shrunk(r.n, r.w) * 100 + Math.log10(r.n / b.n + 0.01) + (needArmor ? (r.it.stats.FlatArmorMod ?? 0) / 10 : 0) + (needMr ? (r.it.stats.FlatSpellBlockMod ?? 0) / 10 : 0);
-    const r = [...bootsRows].filter((x) => x.it.purchasable && x.it.onSummonersRift && x.n / b.n >= 0.05).sort((a, c) => sc(c) - sc(a))[0];
+    const r = [...bootsRows].filter((x) => x.n / b.n >= 0.05).sort((a, c) => sc(c) - sc(a))[0];
     return r ? pi(r, [{ code: 'boots' }]) : null;
   };
-  const out: BuildOption[] = [{ key: 'standard', items: std, boots: bestBoots(false, false), summary: [], ownDamage }];
+  const out: BuildOption[] = [{ key: 'standard', items: std, boots: bestBoots(false, false), summary: [], ownDamage, profile }];
 
-  // Adaptada: lifts reales del ladder (vs AP/AD, rival, aliados) + necesidades del kit rival.
+  // Adaptada: SOLO evidencia histórica del campeón+rol + lifts reales del ladder (sin fallbacks globales de 0 partidas).
+  const hasHistoricalArmorPen = finals.some((r) => classifyItem(r.it).properties.includes('ARMOR_PEN_PCT') && r.n / b.n >= 0.03);
+  const hasHistoricalMagicPen = finals.some((r) => classifyItem(r.it).properties.includes('MAGIC_PEN_PCT') && r.n / b.n >= 0.03);
   const tr = enemyTraits(enemies);
-  const own: 'PHYSICAL' | 'MAGIC' | 'MIXED' = ownDamage === 'AP' ? 'MAGIC' : ownDamage === 'AD' ? 'PHYSICAL' : 'MIXED';
-  const needs = computeNeeds(own, tr).filter((n) => n.weight >= 0.4);
-  const score = new Map<number, { s: number; why: ItemWhy[] }>();
-  const bump = (id: number, s: number, w: ItemWhy) => { const e = score.get(id) ?? { s: 0, why: [] }; e.s += s; e.why.push(w); score.set(id, e); };
+  const needs = computeNeeds(profile.damageProfile, tr, {
+    playstyle: profile.playstyle,
+    hasHistoricalArmorPen,
+    hasHistoricalMagicPen,
+  }).filter((n) => n.weight >= 0.4);
+
+  const score = new Map<number, { s: number; why: ItemWhy[]; ctxRaw?: number; ctxGames?: number; ctxWins?: number }>();
+  const bump = (id: number, s: number, w: ItemWhy, ctxMeta?: { raw: number; games?: number; winRate?: number }) => {
+    const e = score.get(id) ?? { s: 0, why: [] };
+    e.s += s;
+    e.why.push(w);
+    if (ctxMeta) {
+      e.ctxRaw = Math.max(e.ctxRaw ?? 0, ctxMeta.raw);
+      if (typeof ctxMeta.games === 'number' && ctxMeta.games > (e.ctxGames ?? 0)) {
+        e.ctxGames = ctxMeta.games;
+        if (typeof ctxMeta.winRate === 'number') e.ctxWins = ctxMeta.games * ctxMeta.winRate;
+      }
+    }
+    score.set(id, e);
+  };
+
   for (const r of finals) bump(r.id, (r.n / b.n) * 2, { code: 'popular' });
   for (const a of ctx.adjustments) {
-    for (const u of a.up) if (byId.has(String(u.id))) bump(u.id, u.lift * 6 * Math.min(1, a.raw / 40), { code: 'ctxLift', params: { ctx: a.key, pp: Math.round(u.lift * 100) } });
-    for (const d of a.down) bump(d.id, d.lift * 4 * Math.min(1, a.raw / 40), { code: 'ctxLift', params: { ctx: a.key, pp: Math.round(d.lift * 100) } });
+    for (const u of a.up) {
+      const info = byId.get(String(u.id));
+      if (!info || !classifyItem(info).completed) continue;
+      bump(u.id, u.lift * 6 * Math.min(1, a.raw / 40), { code: 'ctxLift', params: { ctx: a.key, pp: Math.round(u.lift * 100) } }, { raw: a.raw, games: u.games, winRate: u.winRate });
+    }
+    for (const d of a.down) {
+      if (!score.has(d.id)) continue;
+      const info = byId.get(String(d.id));
+      if (!info || !classifyItem(info).completed) continue;
+      bump(d.id, d.lift * 4 * Math.min(1, a.raw / 40), { code: 'ctxLift', params: { ctx: a.key, pp: Math.round(d.lift * 100) } }, { raw: a.raw, games: d.games, winRate: d.winRate });
+    }
   }
+
+  const situational: SituationalSuggestion[] = [];
+  const uncoveredNeeds: ItemNeed[] = [];
+  const eligibleCompleted = eligibleCompletedItems(items);
+  const eligibleComponents = eligibleSituationalComponents(items);
+
   for (const n of needs) {
-    const have = finals.filter((r) => classifyItem(r.it).needs.includes(n.need));
-    // Primero entre lo que el campeón ya construye; si nada cubre la necesidad, el mejor ítem de catálogo compatible.
-    const pool = have.length ? have.map((r) => r.it) : items.items.filter((i) => { const c = classifyItem(i); return c.completed && c.needs.includes(n.need) && (c.offense === 'NONE' || own === 'MIXED' || c.offense === own); }).sort((a, c) => a.goldTotal - c.goldTotal).slice(0, 2);
-    for (const it of pool.slice(0, 2)) bump(Number(it.id), n.weight * (have.length ? 1.2 : 0.9), { code: 'need', params: { need: n.need } });
+    // Primero: ítems completados que el campeón realmente construye en b.items.
+    const have = finals
+      .filter((r) => classifyItem(r.it).needs.includes(n.need))
+      .sort((a, c) => c.n - a.n);
+    if (have.length > 0) {
+      // Pondera por frecuencia observada para que una rareza de <5% no desplace automáticamente al core.
+      for (const r of have.slice(0, 2)) {
+        const supportFactor = Math.min(1, (r.n / b.n) / 0.1 + 0.35);
+        bump(r.id, n.weight * 1.1 * supportFactor, { code: 'need', params: { need: n.need } });
+      }
+      continue;
+    }
+
+    // Segundo: componente situacional realmente comprado en b.items (p. ej. Oblivion Orb en Rakan).
+    const haveComp = compRows
+      .filter((r) => classifyItem(r.it).needs.includes(n.need))
+      .sort((a, c) => c.n - a.n)[0];
+    if (haveComp) {
+      situational.push({
+        id: haveComp.id,
+        name: haveComp.it.name,
+        need: n.need,
+        isComponent: true,
+        evidence: makeEvidence(haveComp, 'LADDER_HISTORY'),
+      });
+      continue;
+    }
+
+    // Tercero: sugerencia teórica compatible con el perfil funcional (NUNCA entra a scoring histórico ni finge soporte).
+    const theoryPool = [...eligibleCompleted, ...eligibleComponents]
+      .filter((x) => x.cls.needs.includes(n.need) && theoreticalItemFitsProfile(x.cls, profile))
+      .sort((a, c) => {
+        const compA = n.need === 'ANTI_HEAL' && profile.playstyle === 'UTILITY_TANK' && a.cls.situationalComponent ? 15 : 0;
+        const compC = n.need === 'ANTI_HEAL' && profile.playstyle === 'UTILITY_TANK' && c.cls.situationalComponent ? 15 : 0;
+        const fa = semanticNeedFitScore(a.cls, n.need, profile) + compA;
+        const fc = semanticNeedFitScore(c.cls, n.need, profile) + compC;
+        return fc - fa || a.it.goldTotal - c.it.goldTotal || a.it.name.localeCompare(c.it.name);
+      });
+    const bestTheory = theoryPool[0];
+    if (bestTheory) {
+      situational.push({
+        id: Number(bestTheory.it.id),
+        name: bestTheory.it.name,
+        need: n.need,
+        isComponent: bestTheory.cls.situationalComponent,
+        evidence: buildItemEvidence({
+          build: b,
+          itemGamesWeighted: 0,
+          itemWinsWeighted: 0,
+          provenance: 'THEORETICAL',
+          isFallbackToPrimary: ctx.isFallbackToPrimary,
+        }),
+      });
+    } else {
+      uncoveredNeeds.push(n.need);
+    }
   }
-  const adaptedRanked = [...score.entries()].map(([id, v]) => ({ id, ...v, it: byId.get(String(id)) })).filter((x): x is typeof x & { it: ItemInfo } => !!x.it && classifyItem(x.it).completed).sort((a, c) => c.s - a.s);
+
+  const adaptedRanked = [...score.entries()]
+    .map(([id, v]) => ({ id, ...v, it: byId.get(String(id)) }))
+    .filter((x): x is typeof x & { it: ItemInfo } => !!x.it && classifyItem(x.it).completed)
+    .sort((a, c) => c.s - a.s);
   const adaptedRows = pickUniqueItems(adaptedRanked, 5);
-  const adapted = adaptedRows.map((x) => { const r = rows.find((q) => q.id === x.id); return { id: x.id, name: x.it.name, pickRate: r ? Math.round((r.n / b.n) * 1000) / 10 : undefined, winRate: r ? Math.round((r.w / r.n) * 1000) / 10 : undefined, why: x.why.filter((w) => w.code !== 'popular').slice(0, 2) } as PathItem; });
+  const adapted = adaptedRows.map((x) => {
+    const r = rows.find((q) => q.id === x.id);
+    const hasCtx = x.why.some((w) => w.code === 'ctxLift');
+    const prov: ItemEvidence['provenance'] = hasCtx ? 'CONTEXT_LIFT' : r ? 'LADDER_HISTORY' : 'THEORETICAL';
+    const evidence = r
+      ? makeEvidence(r, prov, x.ctxRaw)
+      : buildItemEvidence({
+        build: b,
+        itemGamesWeighted: x.ctxGames ?? 0,
+        itemWinsWeighted: x.ctxWins ?? 0,
+        provenance: hasCtx ? 'CONTEXT_LIFT' : 'THEORETICAL',
+        isFallbackToPrimary: ctx.isFallbackToPrimary,
+        contextRaw: x.ctxRaw,
+        inBaseBuild: false,
+      });
+    return {
+      id: x.id,
+      name: x.it.name,
+      pickRate: r ? Math.round((r.n / b.n) * 1000) / 10 : undefined,
+      winRate: r ? Math.round((r.w / r.n) * 1000) / 10 : undefined,
+      why: x.why.filter((w) => w.code !== 'popular').slice(0, 2),
+      evidence,
+    } as PathItem;
+  });
+
   const needArmor = needs.some((n) => n.need === 'ARMOR'), needMr = needs.some((n) => n.need === 'MAGIC_RESIST');
   const sameSet = adapted.length === std.length && adapted.every((a) => std.some((s) => s.id === a.id));
-  const hasReason = adapted.some((a) => a.why.length > 0);
-  if (!sameSet && hasReason) {
-    const opt: BuildOption = { key: 'adapted', items: adapted, boots: bestBoots(needArmor, needMr), summary: needs.map((n) => n.need), ownDamage };
-    // El build principal es el que responde a la situación: si la adaptación cambió algún ítem por una razón de contexto
-    // (necesidad del kit rival o ventaja medida en el ladder), va primero; si no, el estándar sigue siendo la mejor lectura.
-    const stdIds = new Set(std.map((x) => x.id));
-    // Cada ítem que entra necesita respaldo propio: ventaja medida en el ladder (`ctxLift`), o una necesidad del kit rival cubierta por
-    // un ítem que el campeón lleva con muestra suficiente (≥ MIN_SWAP_GAMES partidas, no un porcentaje fijo: así un ítem situacional
-    // poco común pero bien muestreado sí cuenta) y que NO es creíblemente peor que lo que desplaza (el límite superior del intervalo de
-    // Wilson 95 % de su win rate alcanza al win rate contraído —empirical Bayes— de los ítems desplazados). Un ítem de catálogo sin
-    // historial para este campeón no basta para desplazar al estándar. Los umbrales son convencionales (n≥30, 95 %), no ajustados.
-    const swappedIn = adapted.filter((a) => !stdIds.has(a.id));
-    const displaced = std.filter((x) => !adapted.some((a) => a.id === x.id));
-    const shr = (x: PathItem) => { const n = ((x.pickRate ?? 0) / 100) * b.n; const w = ((x.winRate ?? 50) / 100) * n; return shrunk(n, w); };
-    const dispWr = displaced.length ? displaced.reduce((p, c) => p + shr(c), 0) / displaced.length : null;
-    const wilsonUpper = (x: PathItem) => { const n = ((x.pickRate ?? 0) / 100) * b.n; if (n <= 0 || typeof x.winRate !== 'number') return 0; const p = x.winRate / 100; const z = 1.96; const d = 1 + (z * z) / n; return (p + (z * z) / (2 * n) + z * Math.sqrt((p * (1 - p)) / n + (z * z) / (4 * n * n))) / d; };
-    const evidenced = (a: PathItem) => a.why.some((w) => w.code === 'ctxLift')
-      || (a.why.some((w) => w.code === 'need') && ((a.pickRate ?? 0) / 100) * b.n >= MIN_SWAP_GAMES && (dispWr === null || wilsonUpper(a) >= dispWr));
-    const contextual = swappedIn.length > 0 && swappedIn.every(evidenced);
-    if (contextual) out.unshift(opt); else out.push(opt);
+  const hasReason = adapted.some((a) => a.why.length > 0) || situational.length > 0;
+  if ((!sameSet && hasReason) || situational.length > 0) {
+    out.push({
+      key: 'adapted',
+      items: adapted,
+      boots: bestBoots(needArmor, needMr),
+      summary: needs.map((n) => n.need),
+      ownDamage,
+      profile,
+      ...(situational.length > 0 ? { situational } : {}),
+      ...(uncoveredNeeds.length > 0 ? { uncoveredNeeds } : {}),
+    });
   }
 
   // Alternativa: el núcleo de dos ítems con mejor win rate que NO repite el núcleo estándar ni grupos excluyentes.
@@ -273,12 +449,15 @@ export function recommendBuilds(b: CompactBuild, items: ItemCatalog | null, cham
     .sort((a, c) => shrunk(c.n, c.w) - shrunk(a.n, a.w));
   const alt = pairs[0];
   if (alt && alt.a && alt.c) {
-    const core = [alt.a, alt.c].map((it) => { const r = rows.find((q) => q.id === Number(it.id))!; return pi({ ...r, it }, [{ code: 'altCore', params: { wr: Math.round((alt.w / alt.n) * 1000) / 10 } }]); });
+    const core = [alt.a, alt.c].map((it) => {
+      const r = rows.find((q) => q.id === Number(it.id))!;
+      return pi({ ...r, it }, [{ code: 'altCore', params: { wr: Math.round((alt.w / alt.n) * 1000) / 10 } }]);
+    });
     const coreIds = new Set(alt.items);
     const seedForRest = [alt.a, alt.c].map((it) => ({ id: Number(it.id), n: 0, w: 0, it }));
     const restPicked = pickUniqueItems(popular.filter((r) => !coreIds.has(r.id)), 5, seedForRest).slice(2);
     const rest = restPicked.map((r) => pi(r, [{ code: 'popular' }]));
-    out.push({ key: 'alt', items: [...core, ...rest], boots: bestBoots(false, false), summary: [], ownDamage });
+    out.push({ key: 'alt', items: [...core, ...rest], boots: bestBoots(false, false), summary: [], ownDamage, profile });
   }
   return out;
 }

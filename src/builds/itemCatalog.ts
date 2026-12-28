@@ -18,9 +18,50 @@ export interface ItemInfo {
   purchasable: boolean;
   into: string[];
   onSummonersRift: boolean;
+  maps?: Record<string, boolean>;
+  from?: string[];
+  inStore?: boolean;
+  hideFromAll?: boolean;
+  requiredAlly?: string;
+  requiredChampion?: string;
+  specialRecipe?: number;
 }
 
 export interface ItemCatalog { version: string; items: ItemInfo[] }
+
+/**
+ * Determines whether a Data Dragon item entry is eligible as a standard Summoner's Rift item.
+ * Excludes items unavailable on map 11, hidden/non-store items, Ornn/champion-locked/special-recipe
+ * variants, and single-map special-mode/event copies explicitly disabled on all other maps (12/22/30/453).
+ * Does NOT filter by ID prefix or hardcode item names.
+ */
+export function isStandardSummonersRiftItem(raw: {
+  maps?: Record<string, boolean>;
+  inStore?: boolean;
+  hideFromAll?: boolean;
+  requiredAlly?: string;
+  requiredChampion?: string;
+  specialRecipe?: number;
+}): boolean {
+  const maps = raw.maps;
+  if (maps?.['11'] === false) return false;
+  if (raw.inStore === false) return false;
+  if (raw.hideFromAll === true) return false;
+  if (raw.requiredAlly) return false;
+  if (raw.requiredChampion) return false;
+  if (typeof raw.specialRecipe === 'number' && raw.specialRecipe > 0) return false;
+  if (
+    maps
+    && maps['11'] === true
+    && maps['12'] === false
+    && maps['22'] === false
+    && maps['30'] === false
+    && maps['453'] === false
+  ) {
+    return false;
+  }
+  return true;
+}
 
 /** Normaliza el JSON crudo de Data Dragon (`data` de item.json). */
 export function parseItemJson(version: string, raw: unknown): ItemCatalog {
@@ -28,6 +69,14 @@ export function parseItemJson(version: string, raw: unknown): ItemCatalog {
   const items: ItemInfo[] = [];
   for (const [id, it] of Object.entries(data)) {
     if (!it || typeof it.name !== 'string') continue;
+    const maps = typeof it.maps === 'object' && it.maps
+      ? Object.fromEntries(Object.entries(it.maps).filter(([, v]) => typeof v === 'boolean')) as Record<string, boolean>
+      : undefined;
+    const inStore = typeof it.inStore === 'boolean' ? it.inStore : undefined;
+    const hideFromAll = typeof it.hideFromAll === 'boolean' ? it.hideFromAll : undefined;
+    const requiredAlly = typeof it.requiredAlly === 'string' && it.requiredAlly ? it.requiredAlly : undefined;
+    const requiredChampion = typeof it.requiredChampion === 'string' && it.requiredChampion ? it.requiredChampion : undefined;
+    const specialRecipe = typeof it.specialRecipe === 'number' ? it.specialRecipe : undefined;
     items.push({
       id,
       name: it.name,
@@ -38,7 +87,14 @@ export function parseItemJson(version: string, raw: unknown): ItemCatalog {
       goldTotal: Number(it.gold?.total ?? 0),
       purchasable: it.gold?.purchasable !== false,
       into: Array.isArray(it.into) ? it.into.map(String) : [],
-      onSummonersRift: it.maps?.['11'] !== false,
+      onSummonersRift: isStandardSummonersRiftItem({ maps, inStore, hideFromAll, requiredAlly, requiredChampion, specialRecipe }),
+      maps,
+      from: Array.isArray(it.from) ? it.from.map(String) : undefined,
+      inStore,
+      hideFromAll,
+      requiredAlly,
+      requiredChampion,
+      specialRecipe,
     });
   }
   return { version, items };
