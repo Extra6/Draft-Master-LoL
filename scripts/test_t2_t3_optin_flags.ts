@@ -28,7 +28,10 @@ const ITEMS = parseItemJson(String(rawItems.version ?? '16.24.1'), rawItems);
 // 1. T2: Mapa de etiquetas de daño desde ladderBuilds (sin hardcodear)
 const dmgMap = buildLadderDamageLabelMap(ITEMS, OFFICIAL_173_CHAMPIONS);
 assert.equal(dmgMap['twistedfate@TOP'], 'PHYSICAL', 'TwistedFate@TOP should be PHYSICAL in ladderBuilds');
-assert.equal(dmgMap['shen@TOP'], 'PHYSICAL', 'Shen@TOP should be PHYSICAL (Titanic/tank AD?) or check existence');
+// Shen@TOP compra ~todo defensivo (masa de ítems de daño <40%): desde 7b9076c el perfil cae a las capabilities del campeón
+// (primaryStyle MAGIC: Q/E/pasiva), no al volumen de ítems. Es una decisión de clasificación intencional de ese commit;
+// la bandera useLadderDamageLabel sigue OFF por defecto, así que no cambia el comportamiento por defecto.
+assert.equal(dmgMap['shen@TOP'], 'MAGIC', 'Shen@TOP: build tanque => etiqueta por capabilities (MAGIC)');
 const tfDraft: DraftState = {
   bluePicks: makeSlots({ JUNGLE: 'Vi', MID: 'Syndra', ADC: 'Jinx', SUPPORT: 'Lulu' }),
   redPicks: makeSlots({ TOP: 'Garen', JUNGLE: 'JarvanIV', MID: 'Orianna', ADC: 'Kaisa', SUPPORT: 'Nautilus' }),
