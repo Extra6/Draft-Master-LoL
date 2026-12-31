@@ -130,7 +130,9 @@ export function classifyItem(it: ItemInfo): ItemClass {
   const hasSurvivability = hp >= 200 || armor >= 25 || mr >= 25 || /\blifeline\b|\bspell shield\b|\bstasis\b/i.test(mainText);
   if (hasSurvivability) properties.push('SURVIVABILITY');
 
-  const hasBurst = hasMagicPenFlat || hasLethality || ap >= 80 || ad >= 50 || BURST_RE.test(mainText);
+  // Stasis/revivir (Zhonya's, Guardian Angel) son defensivos aunque lleven AP/AD planos: no son "burst".
+  const defensiveActive = /\bstasis\b|\brevive/i.test(mainText);
+  const hasBurst = hasMagicPenFlat || hasLethality || BURST_RE.test(mainText) || (!defensiveActive && (ap >= 80 || ad >= 50));
   if (hasBurst) properties.push('DAMAGE_BURST');
 
   const isPhys = ad > 0 || hasLethality || hasArmorPenPct;

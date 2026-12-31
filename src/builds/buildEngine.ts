@@ -78,6 +78,10 @@ export function resolveChampionBuildProfile(
     let phys = 0;
     let mag = 0;
     let utilTank = 0;
+    // Ítems tanque/utilidad que SÍ infligen daño (p. ej. Titanic Hydra, Dusk and Dawn): no cambian el estilo de juego,
+    // pero evidencian de qué tipo es el daño del campeón cuando los ítems puramente ofensivos son pocos.
+    let tankPhys = 0;
+    let tankMag = 0;
     for (const [id, n] of build.items) {
       const it = byId.get(String(id));
       if (!it) continue;
@@ -85,6 +89,9 @@ export function resolveChampionBuildProfile(
       if (!cls.completed) continue;
       if (cls.isSupportOrTank) {
         utilTank += n;
+        if (cls.offense === 'PHYSICAL') tankPhys += n;
+        else if (cls.offense === 'MAGIC') tankMag += n;
+        else if (cls.offense === 'HYBRID') { tankPhys += n * 0.5; tankMag += n * 0.5; }
       } else if (cls.offense === 'HYBRID') {
         phys += n * 0.5;
         mag += n * 0.5;
@@ -119,6 +126,15 @@ export function resolveChampionBuildProfile(
       if (damageSum / total >= 0.4) {
         const magOfDmg = mag / damageSum;
         damageProfile = magOfDmg >= 0.65 ? 'MAGIC' : magOfDmg <= 0.35 ? 'PHYSICAL' : 'MIXED';
+      } else if (phys + mag + tankPhys + tankMag > 0 && (tankPhys + tankMag) / total >= 0.2) {
+        // Poca masa ofensiva pura: se usa el tipo de daño de los ítems tanque que infligen daño antes que las capacidades teóricas.
+        const p = phys + tankPhys;
+        const m = mag + tankMag;
+        const magOfDmg = m / (p + m);
+        const fromItems: 'PHYSICAL' | 'MAGIC' | 'MIXED' = magOfDmg >= 0.65 ? 'MAGIC' : magOfDmg <= 0.35 ? 'PHYSICAL' : 'MIXED';
+        // Si los ítems y el kit apuntan a canales distintos y el kit inflige ambos tipos, el daño es genuinamente mixto.
+        const dp = getChampionCapabilities(championId).damageProfile;
+        damageProfile = fromItems !== fallbackDamage && dp.dealsPhysical && dp.dealsMagic ? 'MIXED' : fromItems;
       } else {
         damageProfile = fallbackDamage;
       }

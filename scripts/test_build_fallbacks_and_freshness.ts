@@ -5,7 +5,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { getChampionRoleProfile } from '../src/utils/championRoles';
+import { ALL_ROLES, getChampionRoleProfile } from '../src/utils/championRoles';
+import type { Role } from '../src/types';
 import { parseRunes } from '../src/builds/itemCatalog';
 import { getChampionPatchStatus, getLadderBuild, LADDER_BUILDS, MIN_BUILD_GAMES, resolveBuildSource } from '../src/builds/ladderBuilds';
 import { recommendRunes, situationNeeds, teamProfile } from '../src/builds/draftBuildReasoner';
@@ -53,12 +54,26 @@ check(`T4: builds reales con n < ${MIN_BUILD_GAMES} activan lowSample=true`, () 
   assert.ok(src.games < MIN_BUILD_GAMES);
 });
 
-// 3. T4: hueco de T1 (build con n >= 25 pero sin ninguna keystone >= 25, ej. Akshan@SUPPORT) no inventa runas
-check('T4: Akshan@SUPPORT (n>=25 sin keystone >=25) devuelve [] sin inventar runas', () => {
-  const b = getLadderBuild('Akshan', 'SUPPORT');
-  assert.ok(b && Math.round(b.n) >= 25, 'Akshan@SUPPORT debe existir en ladderBuilds.json');
-  const rr = recommendRunes(b, RUNES, situationNeeds('Akshan', teamProfile(['Ornn']), teamProfile(['Zed'])), 4);
+// 3. T4: hueco de T1 (build con n >= 25 pero sin ninguna keystone >= 25) no inventa runas.
+// El par se elige de los datos vigentes (antes Akshan@SUPPORT, que dejó de cumplir la condición al refrescar el ladder).
+check('T4: build con n>=25 sin keystone >=25 devuelve [] sin inventar runas', () => {
+  let found: { id: string; role: Role } | null = null;
+  for (const c of OFFICIAL_173_CHAMPIONS) {
+    for (const r of ALL_ROLES) {
+      const b = getLadderBuild(c.id, r);
+      if (!b || Math.round(b.n) < 25) continue;
+      const top = [...(b.keystones ?? [])].sort((a, z) => z[1] - a[1])[0];
+      if (!top || top[1] < 25) { found = { id: c.id, role: r }; break; }
+    }
+    if (found) break;
+  }
+  assert.ok(found, 'debe existir al menos un par con n>=25 sin keystone >=25 en los datos vigentes');
+  const b = getLadderBuild(found.id, found.role)!;
+  const rr = recommendRunes(b, RUNES, situationNeeds(found.id, teamProfile(['Ornn']), teamProfile(['Zed'])), 4);
   assert.equal(rr.length, 0, 'no debe inventar runas cuando ninguna keystone alcanza la muestra mínima');
+  // Y con una keystone que sí alcanza la muestra mínima (caso real vigente: Akshan@SUPPORT) la recomendación existe.
+  const ak = getLadderBuild('Akshan', 'SUPPORT');
+  if (ak && [...(ak.keystones ?? [])].some((k) => k[1] >= 25)) assert.ok(recommendRunes(ak, RUNES, situationNeeds('Akshan', teamProfile(['Ornn']), teamProfile(['Zed'])), 4).length > 0);
 });
 
 // 4. T5: 5 campeones reales con cambios en patchChanges.json (incluyendo Mel con big:["26.22"])

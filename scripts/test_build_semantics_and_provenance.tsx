@@ -17,7 +17,7 @@ import { classifyItem, eligibleCompletedItems, eligibleSituationalComponents, it
 import { buildAdvice, computeNeeds, enemyTraits } from '../src/builds/buildAdvisor';
 import { resolveChampionBuildProfile } from '../src/builds/buildEngine';
 import { recommendBuilds, teamProfile } from '../src/builds/draftBuildReasoner';
-import { resolveBuildSource } from '../src/builds/ladderBuilds';
+import { getLadderBuild, resolveBuildSource } from '../src/builds/ladderBuilds';
 import { setLadderRelationsForTest, ladderItemAdjustments, ladderVs } from '../src/utils/ladderRelations';
 import BuildAdvisorCard from '../src/builds/BuildAdvisorCard';
 import OverlayBuild from '../src/companion/OverlayBuild';
@@ -190,8 +190,10 @@ test('recommendBuilds: adapted no inyecta ítems teóricos de 0 partidas en la l
 test('Caso captura (Rakan|SUPPORT vs Maokai+Amumu+Braum): sin Stormsurge ni Banshee falsos', () => {
   const enemies = ['Maokai', 'Amumu', 'Syndra', 'Jinx', 'Braum'];
   const adv = buildAdvice('Rakan', 'SUPPORT', enemies, ITEMS);
-  assert.equal(adv.champRoleGamesWeighted, 5442);
-  assert.equal(adv.champRoleGamesRaw, 6203);
+  // Los conteos salen del ladder vigente (5442/6203 en un refresh anterior): se comparan con la fuente, no con constantes.
+  const rakan = getLadderBuild('Rakan', 'SUPPORT')!;
+  assert.equal(adv.champRoleGamesWeighted, Math.round(rakan.n));
+  assert.equal(adv.champRoleGamesRaw, rakan.raw);
   assert.ok(!adv.picks.some((p) => p.name === 'Stormsurge'), 'Rakan utility/tank no debe recibir Stormsurge vs tanques');
   assert.ok(!adv.picks.some((p) => p.name === "Banshee's Veil"), "Rakan utility/tank no debe recibir Banshee's Veil cuando tiene Locket en historial");
   const mrPick = adv.alternatives.MAGIC_RESIST?.[0];

@@ -28,10 +28,18 @@ const ITEMS = parseItemJson(String(rawItems.version ?? '16.24.1'), rawItems);
 // 1. T2: Mapa de etiquetas de daño desde ladderBuilds (sin hardcodear)
 const dmgMap = buildLadderDamageLabelMap(ITEMS, OFFICIAL_173_CHAMPIONS);
 assert.equal(dmgMap['twistedfate@TOP'], 'PHYSICAL', 'TwistedFate@TOP should be PHYSICAL in ladderBuilds');
-// Shen@TOP compra ~todo defensivo (masa de ítems de daño <40%): desde 7b9076c el perfil cae a las capabilities del campeón
-// (primaryStyle MAGIC: Q/E/pasiva), no al volumen de ítems. Es una decisión de clasificación intencional de ese commit;
-// la bandera useLadderDamageLabel sigue OFF por defecto, así que no cambia el comportamiento por defecto.
-assert.equal(dmgMap['shen@TOP'], 'MAGIC', 'Shen@TOP: build tanque => etiqueta por capabilities (MAGIC)');
+// Shen@TOP (Fase 3, corrige la decisión de 7b9076c): compra casi todo defensivo, pero sus ítems que SÍ infligen daño son
+// Titanic Hydra (físico, ~2.9k) y Dusk and Dawn (mágico, ~1.4k). Antes la masa ofensiva pura <40% hacía caer la etiqueta a
+// las capabilities (MAGIC, solo por la Q). Ahora los ítems tanque con daño aportan evidencia de tipo, y si ítems y kit
+// apuntan a canales distintos y el kit inflige ambos tipos, la etiqueta es MIXED. La bandera useLadderDamageLabel sigue OFF.
+assert.equal(dmgMap['shen@TOP'], 'MIXED', 'Shen@TOP: ítems con daño físico+mágico y kit con ambos canales => MIXED');
+// Hechos de Data Dragon que sustentan el canal mágico (Q) del kit; el físico viene de autoataques/Titanic Hydra.
+{
+  const facts = JSON.parse(fs.readFileSync('src/data/ddragonAbilityFacts.json', 'utf8')).champions.Shen;
+  const dmg = (slot: string) => (facts.abilities.find((a: { slot: string }) => a.slot === slot)?.facts ?? []).filter((f: { prop: string }) => f.prop === 'DAMAGE').map((f: { value: string }) => f.value);
+  assert.deepEqual(dmg('Q'), ['MAGIC'], 'Shen Q debe ser daño mágico según Data Dragon');
+  assert.ok(!dmg('W').length && !dmg('R').length, 'Shen W/R no infligen daño');
+}
 const tfDraft: DraftState = {
   bluePicks: makeSlots({ JUNGLE: 'Vi', MID: 'Syndra', ADC: 'Jinx', SUPPORT: 'Lulu' }),
   redPicks: makeSlots({ TOP: 'Garen', JUNGLE: 'JarvanIV', MID: 'Orianna', ADC: 'Kaisa', SUPPORT: 'Nautilus' }),

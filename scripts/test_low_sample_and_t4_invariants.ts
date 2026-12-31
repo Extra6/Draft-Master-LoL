@@ -61,10 +61,16 @@ check(`T2: lowSampleRunes ON exige n≥${LOW_SAMPLE_RUNE_MIN_GAMES} y share≥${
   console.log(`    Pares rescatados con aviso explícito (n≥8 & share≥30%): ${rescued}`);
   assert.ok(rescued >= 40, 'debe rescatar los ≥40 pares Causa A diagnosticados en T1');
 
-  // KogMaw@SUPPORT tiene top share 29.1% (<30%) → NO se rescata
+  // Una keystone con cuota <30 % NO se rescata. Se prueba con una build sintética derivada de una real
+  // (KogMaw@SUPPORT dejó de servir como fixture: con el refresh su keystone principal ya supera la muestra mínima de 25).
   const kog = getLadderBuild('KogMaw', 'SUPPORT')!;
-  const kogOn = recommendRunes(kog, RUNES, situationNeeds('KogMaw', ap, en), 4, { lowSampleRunes: true });
-  assert.equal(kogOn.length, 0, 'KogMaw@SUPPORT (<30%) no debe rescatarse');
+  const thin = { ...kog, n: 100, keystones: [[kog.keystones[0][0], 20, 9] as (typeof kog.keystones)[number]] };
+  const thinOn = recommendRunes(thin, RUNES, situationNeeds('KogMaw', ap, en), 4, { lowSampleRunes: true });
+  assert.equal(thinOn.length, 0, 'keystone con cuota 20 % (<30 %) y n<25 no debe rescatarse');
+  const edge = { ...thin, keystones: [[kog.keystones[0][0], 20, 9] as (typeof kog.keystones)[number]], n: 60 };
+  const edgeOn = recommendRunes(edge, RUNES, situationNeeds('KogMaw', ap, en), 4, { lowSampleRunes: true });
+  assert.equal(edgeOn.length, 1, 'keystone con cuota 33 % y n>=8 sí se rescata (con aviso)');
+  assert.equal(edgeOn[0].lowSample, true);
 });
 
 // 3. T4: Invariantes de BuildDataState en 173×5 roles viables

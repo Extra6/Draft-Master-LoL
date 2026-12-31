@@ -49,9 +49,12 @@ export interface DashboardProps {
   state: CompanionState; champ: (id: string | null | undefined) => Champion | undefined; recs: Array<PersonalizedRecommendation & { evidence?: EvidenceScoreBreakdown }>; banRecs: PersonalizedRecommendation[];
   profile: PlayerProfile; personal: boolean; allyIds: string[]; showBuild: boolean; autoImport?: boolean;
   recommendMode?: RecommendMode;
+  /** Arquitectura v2: reemplaza la lista de picks heredada por esta vista. */
+  v2Panel?: ReactNode;
+  v2FocusId?: string | null;
 }
 
-const OverlayDashboard = memo(function OverlayDashboard({ state, champ, recs, banRecs, profile, personal, allyIds, showBuild, autoImport, recommendMode }: DashboardProps) {
+const OverlayDashboard = memo(function OverlayDashboard({ state, champ, recs, banRecs, profile, personal, allyIds, showBuild, autoImport, recommendMode, v2Panel, v2FocusId }: DashboardProps) {
   const { t } = useTranslation();
   const [rel, setRel] = useState(false);
   const [picked, setPicked] = useState<string | null>(null);
@@ -61,7 +64,7 @@ const OverlayDashboard = memo(function OverlayDashboard({ state, champ, recs, ba
   const role = state.myRole;
   const me = state.allies.find((a) => a.isMe);
   const myPickId = me?.championId ?? null;
-  const focusId = picked ?? myPickId ?? me?.intentChampionId ?? recs[0]?.championId ?? null;
+  const focusId = picked ?? myPickId ?? me?.intentChampionId ?? recs[0]?.championId ?? v2FocusId ?? null;
   const focusRec = recs.find((r) => r.championId === focusId) ?? null;
   const enemies = state.enemyPickedIds.filter(Boolean);
   const alliesPicked = state.allies.map((a) => ({ id: (a.isMe ? focusId : a.championId ?? a.intentChampionId) ?? '', role: a.role }));
@@ -116,7 +119,7 @@ const OverlayDashboard = memo(function OverlayDashboard({ state, champ, recs, ba
           <Card title={t('ovl.tab.build')} testid="dash-build"><OverlayBuild championId={focusId} championName={champ(focusId)?.name ?? focusId} role={role} allies={allyIds} enemies={state.enemyPickedIds} autoImport={autoImport} /></Card>
         )}
         <Panel title={t('ovl.dash.recs')} testid="dash-recs" aside={role ? roleLabel(role, t, 'upper') : undefined}>
-          <ul className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))' }}>
+          {v2Panel ?? (<ul className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))' }}>
             {recs.slice(0, 10).map((r, i) => {
               const total = Math.round(r.overallScore ?? r.baseScore);
               const lane = typeof r.laneScore === 'number' ? r.laneScore : typeof r.deltaLane === 'number' ? Math.round(50 + r.deltaLane) : null;
@@ -141,8 +144,8 @@ const OverlayDashboard = memo(function OverlayDashboard({ state, champ, recs, ba
                 />
               );
             })}
-          </ul>
-          {recs.length === 0 && <p className="text-[12px] text-lo-silver">{t('overlay.rec.loading')}</p>}
+          </ul>)}
+          {recs.length === 0 && !v2Panel && <p className="text-[12px] text-lo-silver">{t('overlay.rec.loading')}</p>}
         </Panel>
         <div className="grid items-start gap-4" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))' }}>
           <Panel title={t('ovl.dash.laneVs')} testid="dash-lane">

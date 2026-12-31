@@ -1,5 +1,6 @@
 /** Ajustes del overlay (se guardan en el equipo; el overlay y la app comparten origen). */
 import { DEFAULT_RECOMMEND_MODE, type RecommendMode } from './recommendMode';
+import type { RecommendView } from '../recommend/types';
 export type OverlaySort = 'total' | 'lane' | 'comp';
 export interface OverlaySettings {
   /** Cuántos picks recomendados mostrar. */
@@ -30,10 +31,17 @@ export interface OverlaySettings {
   showWinProbRange: boolean;
   /** Cómo se ordenan los picks recomendados: motor (por defecto), híbrido motor+winrate de rol, o solo winrate de rol. */
   recommendMode: RecommendMode;
+  /** Arquitectura de recomendaciones: 'legacy' (por defecto) o 'v2' (vistas Competitiva/Personalizada, sin maestría en el orden). */
+  recommendArchitecture: RecommendArchitecture;
+  /** Vista activa cuando la arquitectura es 'v2'. */
+  recommendView: RecommendView;
+  /** Modo sombra: calcula v2 vs heredado y lo registra en diagnóstico sin cambiar lo visible. */
+  shadowMode: boolean;
 }
+export type RecommendArchitecture = 'legacy' | 'v2';
 
 export const DEFAULT_OVERLAY_SETTINGS: OverlaySettings = {
-  picks: 6, bans: 4, masteryWeight: 1, sort: 'total', showScores: true, showReasons: true, showBanned: true, hideUnknown: false, opacity: 85, scale: 100, collapsePicks: false, collapseBans: false, autoImport: false, streakAlert: true, showWinProbRange: false, recommendMode: DEFAULT_RECOMMEND_MODE,
+  picks: 6, bans: 4, masteryWeight: 1, sort: 'total', showScores: true, showReasons: true, showBanned: true, hideUnknown: false, opacity: 85, scale: 100, collapsePicks: false, collapseBans: false, autoImport: false, streakAlert: true, showWinProbRange: false, recommendMode: DEFAULT_RECOMMEND_MODE, recommendArchitecture: 'legacy', recommendView: 'competitive', shadowMode: false,
 };
 
 const KEY = 'dm_overlay_settings_v1';
@@ -62,6 +70,9 @@ export function normalizeOverlaySettings(raw: unknown): OverlaySettings {
     showWinProbRange: false,
     // Modelo único (el medido de mayor probabilidad de victoria que está en producción): no es configurable.
     recommendMode: DEFAULT_RECOMMEND_MODE,
+    recommendArchitecture: o.recommendArchitecture === 'v2' ? 'v2' : 'legacy',
+    recommendView: o.recommendView === 'personalized' ? 'personalized' : 'competitive',
+    shadowMode: bool(o.shadowMode, d.shadowMode),
   };
 }
 

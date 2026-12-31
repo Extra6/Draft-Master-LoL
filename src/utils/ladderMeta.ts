@@ -211,6 +211,27 @@ function roleTotals(): Record<string, number> {
 }
 
 /** Partidas y victorias de un campeón en ladder Diamante 4+ (en un rol, o en total si no se indica). null = sin muestra mínima o sin evidencia válida. */
+/** Conteos crudos del campeón en el rol, SIN piso mínimo (lo usa la arquitectura v2 para distinguir "sin registro" de "evidencia insuficiente"). */
+export function ladderRoleCounts(id: string, role: string): { games: number; wins: number } | null {
+  const c = activeResultData().champions?.[id];
+  if (!c) return null;
+  const games = c.roles?.[role];
+  if (typeof games !== 'number') return null;
+  return { games, wins: c.roleWins?.[role] ?? 0 };
+}
+/** Todas las filas campeón×rol con conteos crudos (sin piso mínimo). Orden determinista (id, rol). Lo usa la estimación empírica Bayes por rol. */
+export function ladderAllRoleCounts(): { championId: string; role: string; games: number; wins: number; championGames: number }[] {
+  const champs = activeResultData().champions ?? {};
+  const out: { championId: string; role: string; games: number; wins: number; championGames: number }[] = [];
+  for (const id of Object.keys(champs).sort()) {
+    const c = champs[id];
+    for (const role of Object.keys(c.roles ?? {}).sort()) {
+      const games = c.roles?.[role];
+      if (typeof games === 'number' && Number.isFinite(games)) out.push({ championId: id, role, games, wins: c.roleWins?.[role] ?? 0, championGames: c.n });
+    }
+  }
+  return out;
+}
 export function ladderChampionStats(id: string, role?: string): { games: number; wins: number; winRate: number } | null {
   const data = activeResultData();
   const c = data.champions?.[id];

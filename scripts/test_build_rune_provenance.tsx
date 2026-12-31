@@ -86,7 +86,12 @@ for (const champ of OFFICIAL_173_CHAMPIONS) {
   }
 }
 
-assert.equal(totalPairs, 796, `se esperaban 796 pares campeón×rol, obtenidos ${totalPairs}`);
+// El número de pares depende del ladder vigente (796 en un refresh anterior, 808 tras 86ccf89): no se fija un valor.
+// Invariantes: cada campeón aporta al menos su rol principal, ninguno supera los 5 roles, y todo par con build de ladder se evalúa.
+let pairsWithLadderBuild = 0;
+for (const champ of OFFICIAL_173_CHAMPIONS) for (const r of ALL_ROLES) if (getLadderBuild(champ.id, r)) pairsWithLadderBuild++;
+assert.ok(totalPairs >= OFFICIAL_173_CHAMPIONS.length && totalPairs <= OFFICIAL_173_CHAMPIONS.length * ALL_ROLES.length, `pares fuera de rango: ${totalPairs}`);
+assert.ok(totalPairs >= pairsWithLadderBuild, `deben evaluarse todos los pares con build de ladder (${pairsWithLadderBuild}), obtenidos ${totalPairs}`);
 assert.ok(sinBuildFiablePairs.length > 0, 'debe existir al menos un par SIN_BUILD_FIABLE para verificar estado vacío');
 
 // SSR: todos los SIN_BUILD_FIABLE deben renderizar estado vacío explícito y cero tarjetas de ítems/runas

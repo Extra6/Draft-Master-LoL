@@ -425,7 +425,7 @@ export function recommendBuilds(b: CompactBuild, items: ItemCatalog | null, cham
   const sameSet = adapted.length === std.length && adapted.every((a) => std.some((s) => s.id === a.id));
   const hasReason = adapted.some((a) => a.why.length > 0) || situational.length > 0;
   if ((!sameSet && hasReason) || situational.length > 0) {
-    out.push({
+    const opt: BuildOption = {
       key: 'adapted',
       items: adapted,
       boots: bestBoots(needArmor, needMr),
@@ -434,7 +434,22 @@ export function recommendBuilds(b: CompactBuild, items: ItemCatalog | null, cham
       profile,
       ...(situational.length > 0 ? { situational } : {}),
       ...(uncoveredNeeds.length > 0 ? { uncoveredNeeds } : {}),
-    });
+    };
+    // El build principal es el que responde a la situación SOLO si cada ítem que entra tiene respaldo propio:
+    // ventaja medida en el ladder (ctxLift), o una necesidad del kit rival cubierta por un ítem que el campeón realmente
+    // lleva (≥5 % de las partidas, mismo piso que botas y pares) y cuyo win rate no es claramente peor (más de 2 pp) que el
+    // de los ítems que desplaza. Un ítem de catálogo sin historial para este campeón (teórico) nunca desplaza al estándar:
+    // las sugerencias teóricas viven en `situational`, separadas de la build histórica.
+    // (Regresión corregida: el commit 7b9076c eliminó esta regla y el build principal quedó idéntico al estándar en el 100 % de los casos.)
+    const stdIds = new Set(std.map((x) => x.id));
+    const swappedIn = adapted.filter((a) => !stdIds.has(a.id));
+    const displaced = std.filter((x) => !adapted.some((a) => a.id === x.id));
+    const wrs = displaced.map((x) => x.winRate).filter((v): v is number => typeof v === 'number');
+    const dispWr = wrs.length ? wrs.reduce((p, c) => p + c, 0) / wrs.length : null;
+    const evidenced = (a: PathItem) => a.why.some((w) => w.code === 'ctxLift')
+      || (a.why.some((w) => w.code === 'need') && (a.pickRate ?? 0) >= 5 && typeof a.winRate === 'number' && (dispWr === null || a.winRate >= dispWr - 2));
+    const contextual = swappedIn.length > 0 && swappedIn.every(evidenced);
+    if (contextual) out.unshift(opt); else out.push(opt);
   }
 
   // Alternativa: el núcleo de dos ítems con mejor win rate que NO repite el núcleo estándar ni grupos excluyentes.

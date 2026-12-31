@@ -1,0 +1,449 @@
+{
+ "note": "Casos donde al menos un sistema incumple la propiedad esperada. Las pruebas verifican PROPIEDADES/CONTRATOS, no posiciones de campeones concretos. Datos reales exploratorios; no validan win rate.",
+ "cases": [
+  {
+   "id": "d0-JUNGLE",
+   "role": "JUNGLE",
+   "allies": [
+    "Aurora",
+    "Yone",
+    "Darius",
+    "Ivern"
+   ],
+   "enemies": [
+    "Irelia",
+    "Kayn",
+    "Nidalee",
+    "Kaisa",
+    "Nautilus"
+   ],
+   "evidenceSource": "ladderDrafts.json (draft real; exploratorio)",
+   "expected": "top-5 incluye al menos una opción de frontline (tanque con resistencias infladas) si el rol lo admite",
+   "legacyTop5": [
+    "Kindred",
+    "Skarner",
+    "Qiyana",
+    "Trundle",
+    "Shaco"
+   ],
+   "v2Top5": [
+    "Kindred",
+    "RekSai",
+    "Zyra",
+    "Lillia",
+    "Zaahen"
+   ],
+   "justification": "Sin tanques entre los aliados. Propiedad relevante solo para TOP/JUNGLE/SUPPORT.",
+   "scenario": "ALLIES_NO_FRONTLINE",
+   "legacyOk": true,
+   "v2Ok": false
+  },
+  {
+   "id": "d0-ADC",
+   "role": "ADC",
+   "allies": [
+    "Aurora",
+    "Graves",
+    "Yone",
+    "Ivern"
+   ],
+   "enemies": [
+    "Irelia",
+    "Kayn",
+    "Nidalee",
+    "Kaisa",
+    "Nautilus"
+   ],
+   "evidenceSource": "ladderDrafts.json (draft real; exploratorio)",
+   "expected": "top-5 incluye al menos una opción de frontline (tanque con resistencias infladas) si el rol lo admite",
+   "legacyTop5": [
+    "Kindred",
+    "Taliyah",
+    "Viktor",
+    "Hwei",
+    "Draven"
+   ],
+   "v2Top5": [
+    "Karthus",
+    "Katarina",
+    "Velkoz",
+    "Taliyah",
+    "Veigar"
+   ],
+   "justification": "Sin tanques entre los aliados. Propiedad relevante solo para TOP/JUNGLE/SUPPORT.",
+   "scenario": "ALLIES_NO_FRONTLINE",
+   "legacyOk": false,
+   "v2Ok": false
+  },
+  {
+   "id": "d1-TOP",
+   "role": "TOP",
+   "allies": [
+    "Khazix",
+    "Yasuo",
+    "Zeri",
+    "Sona"
+   ],
+   "enemies": [
+    "Kayle",
+    "Quinn",
+    "Katarina",
+    "Kaisa",
+    "Leona"
+   ],
+   "evidenceSource": "ladderDrafts.json (draft real; exploratorio)",
+   "expected": "top-5 incluye al menos una opción de frontline (tanque con resistencias infladas) si el rol lo admite",
+   "legacyTop5": [
+    "Fiddlesticks",
+    "Urgot",
+    "Galio",
+    "AurelionSol",
+    "Brand"
+   ],
+   "v2Top5": [
+    "Urgot",
+    "Shen",
+    "Riven",
+    "Fiora",
+    "Anivia"
+   ],
+   "justification": "Sin tanques entre los aliados. Propiedad relevante solo para TOP/JUNGLE/SUPPORT.",
+   "scenario": "ALLIES_NO_FRONTLINE",
+   "legacyOk": false,
+   "v2Ok": true
+  },
+  {
+   "id": "d1-JUNGLE",
+   "role": "JUNGLE",
+   "allies": [
+    "Warwick",
+    "Yasuo",
+    "Zeri",
+    "Sona"
+   ],
+   "enemies": [
+    "Kayle",
+    "Quinn",
+    "Katarina",
+    "Kaisa",
+    "Leona"
+   ],
+   "evidenceSource": "ladderDrafts.json (draft real; exploratorio)",
+   "expected": "top-5 incluye al menos una opción de frontline (tanque con resistencias infladas) si el rol lo admite",
+   "legacyTop5": [
+    "Lillia",
+    "Kindred",
+    "Zyra",
+    "Ivern",
+    "Skarner"
+   ],
+   "v2Top5": [
+    "Kindred",
+    "RekSai",
+    "Nidalee",
+    "Ivern",
+    "Zyra"
+   ],
+   "justification": "Sin tanques entre los aliados. Propiedad relevante solo para TOP/JUNGLE/SUPPORT.",
+   "scenario": "ALLIES_NO_FRONTLINE",
+   "legacyOk": true,
+   "v2Ok": false
+  },
+  {
+   "id": "d1-ADC",
+   "role": "ADC",
+   "allies": [
+    "Warwick",
+    "Khazix",
+    "Yasuo",
+    "Sona"
+   ],
+   "enemies": [
+    "Kayle",
+    "Quinn",
+    "Katarina",
+    "Kaisa",
+    "Leona"
+   ],
+   "evidenceSource": "ladderDrafts.json (draft real; exploratorio)",
+   "expected": "top-5 incluye al menos una opción de frontline (tanque con resistencias infladas) si el rol lo admite",
+   "legacyTop5": [
+    "Kindred",
+    "Draven",
+    "Taliyah",
+    "Hwei",
+    "Velkoz"
+   ],
+   "v2Top5": [
+    "Karthus",
+    "Velkoz",
+    "Taliyah",
+    "Veigar",
+    "Zeri"
+   ],
+   "justification": "Sin tanques entre los aliados. Propiedad relevante solo para TOP/JUNGLE/SUPPORT.",
+   "scenario": "ALLIES_NO_FRONTLINE",
+   "legacyOk": false,
+   "v2Ok": false
+  },
+  {
+   "id": "d2-TOP",
+   "role": "TOP",
+   "allies": [
+    "Khazix",
+    "Ekko",
+    "Yunara",
+    "Milio"
+   ],
+   "enemies": [
+    "Karma",
+    "Jayce",
+    "Kassadin",
+    "Varus",
+    "Renata"
+   ],
+   "evidenceSource": "ladderDrafts.json (draft real; exploratorio)",
+   "expected": "top-5 incluye al menos una opción de frontline (tanque con resistencias infladas) si el rol lo admite",
+   "legacyTop5": [
+    "Galio",
+    "Fiddlesticks",
+    "Urgot",
+    "Riven",
+    "Qiyana"
+   ],
+   "v2Top5": [
+    "Urgot",
+    "Shen",
+    "Riven",
+    "Kayle",
+    "Fiora"
+   ],
+   "justification": "Sin tanques entre los aliados. Propiedad relevante solo para TOP/JUNGLE/SUPPORT.",
+   "scenario": "ALLIES_NO_FRONTLINE",
+   "legacyOk": false,
+   "v2Ok": true
+  },
+  {
+   "id": "d6-TOP",
+   "role": "TOP",
+   "allies": [
+    "Lillia",
+    "Viktor",
+    "Twitch",
+    "Lulu"
+   ],
+   "enemies": [
+    "Draven",
+    "Nocturne",
+    "Leblanc",
+    "Kennen",
+    "Nidalee"
+   ],
+   "evidenceSource": "ladderDrafts.json (draft real; exploratorio)",
+   "expected": "top-5 incluye al menos una opción que NO sea de daño mágico primario",
+   "legacyTop5": [
+    "Galio",
+    "Shen",
+    "AurelionSol",
+    "Fiddlesticks",
+    "Azir"
+   ],
+   "v2Top5": [
+    "Urgot",
+    "Shen",
+    "Riven",
+    "Kayle",
+    "Fiora"
+   ],
+   "justification": "Equipo aliado con ≥3 de 4 picks mágicos.",
+   "scenario": "ALLIES_TOO_MUCH_AP",
+   "legacyOk": false,
+   "v2Ok": true
+  },
+  {
+   "id": "d36-SUPPORT",
+   "role": "SUPPORT",
+   "allies": [
+    "Jayce",
+    "Ivern",
+    "Annie",
+    "Karthus"
+   ],
+   "enemies": [
+    "DrMundo",
+    "RekSai",
+    "Ahri",
+    "Ashe",
+    "Blitzcrank"
+   ],
+   "evidenceSource": "ladderDrafts.json (draft real; exploratorio)",
+   "expected": "top-5 incluye al menos una opción que NO sea de daño mágico primario",
+   "legacyTop5": [
+    "Galio",
+    "Maokai",
+    "Gragas",
+    "Fiddlesticks",
+    "Rell"
+   ],
+   "v2Top5": [
+    "Rell",
+    "Galio",
+    "Alistar",
+    "Maokai",
+    "Taric"
+   ],
+   "justification": "Equipo aliado con ≥3 de 4 picks mágicos.",
+   "scenario": "ALLIES_TOO_MUCH_AP",
+   "legacyOk": false,
+   "v2Ok": false
+  },
+  {
+   "id": "d44-SUPPORT",
+   "role": "SUPPORT",
+   "allies": [
+    "Malphite",
+    "Sylas",
+    "Ekko",
+    "Jhin"
+   ],
+   "enemies": [
+    "DrMundo",
+    "XinZhao",
+    "Akali",
+    "Katarina",
+    "Janna"
+   ],
+   "evidenceSource": "ladderDrafts.json (draft real; exploratorio)",
+   "expected": "top-5 incluye al menos una opción que NO sea de daño mágico primario",
+   "legacyTop5": [
+    "Taric",
+    "Thresh",
+    "Zilean",
+    "Poppy",
+    "Renata"
+   ],
+   "v2Top5": [
+    "Rell",
+    "Galio",
+    "Alistar",
+    "Maokai",
+    "Taric"
+   ],
+   "justification": "Equipo aliado con ≥3 de 4 picks mágicos.",
+   "scenario": "ALLIES_TOO_MUCH_AP",
+   "legacyOk": true,
+   "v2Ok": false
+  },
+  {
+   "id": "d46-SUPPORT",
+   "role": "SUPPORT",
+   "allies": [
+    "Vladimir",
+    "Rengar",
+    "TwistedFate",
+    "Viktor"
+   ],
+   "enemies": [
+    "Gwen",
+    "Graves",
+    "Taliyah",
+    "Samira",
+    "Rell"
+   ],
+   "evidenceSource": "ladderDrafts.json (draft real; exploratorio)",
+   "expected": "top-5 incluye al menos una opción que NO sea de daño mágico primario",
+   "legacyTop5": [
+    "Maokai",
+    "Galio",
+    "Alistar",
+    "Gragas",
+    "Thresh"
+   ],
+   "v2Top5": [
+    "Galio",
+    "Alistar",
+    "Maokai",
+    "Taric",
+    "Sona"
+   ],
+   "justification": "Equipo aliado con ≥3 de 4 picks mágicos.",
+   "scenario": "ALLIES_TOO_MUCH_AP",
+   "legacyOk": false,
+   "v2Ok": false
+  },
+  {
+   "id": "d47-SUPPORT",
+   "role": "SUPPORT",
+   "allies": [
+    "Gwen",
+    "Ekko",
+    "Aurora",
+    "MissFortune"
+   ],
+   "enemies": [
+    "Malphite",
+    "Graves",
+    "TwistedFate",
+    "Yunara",
+    "Braum"
+   ],
+   "evidenceSource": "ladderDrafts.json (draft real; exploratorio)",
+   "expected": "top-5 incluye al menos una opción que NO sea de daño mágico primario",
+   "legacyTop5": [
+    "Maokai",
+    "Rell",
+    "Galio",
+    "Alistar",
+    "Thresh"
+   ],
+   "v2Top5": [
+    "Rell",
+    "Galio",
+    "Alistar",
+    "Maokai",
+    "Taric"
+   ],
+   "justification": "Equipo aliado con ≥3 de 4 picks mágicos.",
+   "scenario": "ALLIES_TOO_MUCH_AP",
+   "legacyOk": false,
+   "v2Ok": false
+  },
+  {
+   "id": "d64-SUPPORT",
+   "role": "SUPPORT",
+   "allies": [
+    "Irelia",
+    "Taliyah",
+    "Ahri",
+    "Kennen"
+   ],
+   "enemies": [
+    "Aatrox",
+    "DrMundo",
+    "Yone",
+    "Kalista",
+    "Rell"
+   ],
+   "evidenceSource": "ladderDrafts.json (draft real; exploratorio)",
+   "expected": "top-5 incluye al menos una opción que NO sea de daño mágico primario",
+   "legacyTop5": [
+    "Alistar",
+    "Maokai",
+    "Thresh",
+    "Taric",
+    "Galio"
+   ],
+   "v2Top5": [
+    "Galio",
+    "Alistar",
+    "Maokai",
+    "Taric",
+    "Sona"
+   ],
+   "justification": "Equipo aliado con ≥3 de 4 picks mágicos.",
+   "scenario": "ALLIES_TOO_MUCH_AP",
+   "legacyOk": false,
+   "v2Ok": false
+  }
+ ]
+}

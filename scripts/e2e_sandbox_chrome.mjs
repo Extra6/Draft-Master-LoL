@@ -1069,6 +1069,41 @@ try {
   step('37. Matchups Diamante 4+ como pantalla completa (grilla por rol, mejores/peores duelos, volver)', m0 && noModal && m1 && m2, `page=${m0} modal=${!noModal} sel=${m1} back=${m2}`);
 } catch (e) { step('37. Matchups como pantalla completa', false, e.message); }
 
+try {
+  const base = `http://localhost:${process.env.PORT || 3111}/?overlay=1`;
+  await send('Emulation.setDeviceMetricsOverride', { width: 319, height: 820, deviceScaleFactor: 1, mobile: false });
+  await send('Page.navigate', { url: `${base}&rec=v2` });
+  const v0 = await waitFor(`document.querySelectorAll('[data-testid="rec-v2-item"]').length >= 3`, 20000);
+  const ids = `Array.from(document.querySelectorAll('[data-testid="rec-v2-item"]')).map((e) => e.getAttribute('data-champion')).join(',')`;
+  const compOrder = await ev(ids);
+  const noPersonalInComp = await ev(`document.querySelectorAll('[data-testid="rec-v2-personal"]').length === 0`);
+  await ev(`document.querySelector('[data-testid="rec-view-personalized"]').click()`);
+  const v1 = await waitFor(`document.querySelectorAll('[data-testid="rec-v2-personal"]').length >= 3`, 8000);
+  const persOrder = await ev(ids);
+  const hasFam = await ev(`document.querySelectorAll('[data-testid="rec-v2-fam"]').length >= 3 && document.querySelectorAll('[data-testid="rec-v2-perf"]').length >= 3`);
+  const noOverflow = await ev(`(() => { const p = document.querySelector('[data-testid="overlay-picks"]'); return document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1 && !!p && p.scrollWidth <= p.clientWidth + 1; })()`);
+  await ev(`(() => { const i = document.querySelector('[data-testid="rec-search"]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, 'ann'); i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  const v2s = await waitFor(`!!document.querySelector('[data-testid="rec-v2-item"][data-champion="Annie"]')`, 6000);
+  step('38. Recomendaciones v2: vistas Competitiva/Personalizada (mismo orden, señales personales aparte, búsqueda, sin overflow)', v0 && noPersonalInComp && v1 && compOrder === persOrder && hasFam && noOverflow && v2s, `items=${v0} comp=${noPersonalInComp} pers=${v1} igualOrden=${compOrder === persOrder} fam=${hasFam} overflow=${!noOverflow} search=${v2s}`);
+} catch (e) { step('38. Recomendaciones v2', false, e.message); }
+
+try {
+  const base = `http://localhost:${process.env.PORT || 3111}/?overlay=1`;
+  const text = `(() => { const e = document.querySelector('[data-testid="overlay-recs"]'); return e ? e.innerText : ''; })()`;
+  await send('Emulation.setDeviceMetricsOverride', { width: 480, height: 820, deviceScaleFactor: 1, mobile: false });
+  await send('Page.navigate', { url: base });
+  await waitFor(`document.querySelectorAll('[data-testid="overlay-recs"] li').length >= 3`, 20000);
+  await new Promise((r) => setTimeout(r, 2500));
+  const off = await ev(text);
+  await send('Page.navigate', { url: `${base}&shadow=1` });
+  await waitFor(`document.querySelectorAll('[data-testid="overlay-recs"] li').length >= 3`, 20000);
+  await new Promise((r) => setTimeout(r, 2500));
+  const on = await ev(text);
+  const rep = await ev(`(() => { try { const j = JSON.parse(window.__dmShadow ? window.__dmShadow() : 'null'); const r = j && j.reports && j.reports[j.reports.length - 1]; return r ? JSON.stringify({ schema: r.schema, v2Identical: r.profileDependence.v2Identical, legacyChanged: r.profileDependence.legacyChangedTopK, top: r.v2Top.length }) : ''; } catch (e) { return 'err ' + e.message; } })()`);
+  const parsed = rep && !String(rep).startsWith('err') ? JSON.parse(rep) : null;
+  step('39. Modo sombra: no cambia lo visible y registra diagnóstico reproducible (v2 idéntico con/sin perfil)', off.length > 20 && off === on && !!parsed && parsed.schema === 1 && parsed.v2Identical === true && parsed.top > 0, `igual=${off === on} informe=${rep}`);
+} catch (e) { step('39. Modo sombra', false, e.message); }
+
 step('15. Errores de consola o excepciones JS', logs.length === 0, logs.length ? logs.slice(0, 6).join(' | ') : 'ninguno');
 fs.writeFileSync('/tmp/e2e/result.txt', out.join('\n') + '\n');
 chrome.kill();

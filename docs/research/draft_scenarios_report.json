@@ -1,0 +1,39 @@
+{
+ "generatedFrom": "src/data/ladderDrafts.json (exploratorio, sin pick order ni bans)",
+ "drafts": 100,
+ "contract": {
+  "dupes": 0,
+  "unavailable": 0,
+  "nonEstimatedInTop10": 0,
+  "unflaggedExperimental": 0,
+  "nondeterministic": 0,
+  "ranks": 5000
+ },
+ "scenarios": {
+  "ALLIES_NO_FRONTLINE": {
+   "n": 309,
+   "legacyRate": 0.647,
+   "v2Rate": 0.618
+  },
+  "ENEMIES_CONTEXT_COVERAGE": {
+   "n": 500,
+   "legacyRate": 1,
+   "v2Rate": 1
+  },
+  "EMPTY_DRAFT_VIABLE_TOP10": {
+   "n": 500,
+   "legacyRate": 1,
+   "v2Rate": 1
+  },
+  "ALLIES_TOO_MUCH_AD": {
+   "n": 58,
+   "legacyRate": 1,
+   "v2Rate": 1
+  },
+  "ALLIES_TOO_MUCH_AP": {
+   "n": 95,
+   "legacyRate": 0.905,
+   "v2Rate": 0.916
+  }
+ }
+}

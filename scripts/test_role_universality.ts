@@ -237,8 +237,10 @@ check('8. universalRoles=true neutraliza el bono estático de rol pero responde 
   // Procedencia real de parches
   const patches = ladderPatches();
   const sum = ladderSummary();
-  assert.ok(patches['26.22'] === 5149 && patches['26.23'] === 38250 && patches['26.24'] === 40488, 'Debe coincidir con los parches reales de ladderMeta.json');
-  assert.ok(sum && sum.games === 83887, 'Debe declarar 83,887 partidas combinadas (no todas de 26.24)');
+  const metaFile = JSON.parse(fs.readFileSync('src/data/ladderMeta.json', 'utf8')).meta;
+  assert.deepEqual({ ...patches }, { ...metaFile.patches }, 'Debe coincidir con los parches reales de ladderMeta.json (se lee el archivo, no constantes de un refresh anterior)');
+  assert.ok(sum && sum.games === metaFile.games, `Debe declarar las partidas combinadas del meta (${metaFile.games}), no solo las del último parche`);
+  assert.ok(sum && sum.games === Object.values(metaFile.patches as Record<string, number>).reduce((a, b) => a + b, 0), 'El total debe ser la suma de los parches');
   const brandStats = ladderChampionStats('Brand', 'SUPPORT');
   assert.ok(brandStats && brandStats.games > 0 && Number.isFinite(brandStats.winRate));
 });
