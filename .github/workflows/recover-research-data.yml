@@ -1,0 +1,57 @@
+# Recupera e inventaría datos históricos (artifacts + caché de partidas), corre el pipeline granular y publica el dataset persistente.
+# No toca los workflows de evaluación ni el protocolo sellado. Solo lectura de artifacts/caches; escribe en la rama research-data y en un Release.
+name: Recuperar datos de investigación
+on:
+  workflow_dispatch:
+    inputs:
+      inventory_artifacts: { description: 'Descargar e inventariar los artifacts (puede tardar)', default: 'true' }
+permissions:
+  contents: write
+  actions: read
+concurrency: research-data
+jobs:
+  recover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - name: Restaurar la caché de partidas más reciente (todas las claves ladder-*)
+        id: restore
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            .cache/ladder
+            .cache/master
+            .cache/timeline
+            .cache/research
+          key: ladder-recover-${{ github.run_id }}
+          restore-keys: ladder-
+      - name: Inventariar y recuperar artifacts
+        if: ${{ github.event.inputs.inventory_artifacts != 'false' }}
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: node scripts/pipeline/inventory_artifacts.mjs --out inventory
+      - name: Pipeline granular
+        env: { NODE_OPTIONS: --max-old-space-size=5120 }
+        run: npx tsx scripts/pipeline/run.ts --store .cache/research
+      - name: Publicar dataset persistente (rama research-data + Release)
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          mkdir -p .cache/research/manifests/inventory && cp -r inventory/. .cache/research/manifests/inventory/ 2>/dev/null || true
+          bash scripts/pipeline/publish.sh .cache/research
+      - name: Guardar caché consolidada
+        if: always()
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            .cache/ladder
+            .cache/master
+            .cache/timeline
+            .cache/research
+          key: ladder-recover-${{ github.run_id }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: research-inventory, path: 'inventory/', retention-days: 90, if-no-files-found: ignore }
