@@ -92,7 +92,7 @@
     "qs": "^6.17.1",
     "tar": "^8.1.0",
     "glob": "^15.0.0",
-    "minimatch": "^11.0.10"
+    "minimatch": "^11.0.31"
   },
   "allowScripts": {
     "esbuild@0.25.12": true,
