@@ -29,9 +29,14 @@ jobs:
             .cache/ladder
             .cache/master
             .cache/timeline
-            .cache/research
           key: ladder-${{ github.run_id }}
           restore-keys: ladder-
+      - name: Restaurar store de investigación (caché separada: no altera la versión de la caché ladder-*)
+        uses: actions/cache/restore@v6
+        with:
+          path: .cache/research
+          key: research-${{ github.run_id }}
+          restore-keys: research-
       - name: Descargar partidas (todas las regiones en paralelo)
         env:
           RIOT_API_KEY: ${{ secrets.RIOT_API_KEY }}
@@ -92,8 +97,13 @@ jobs:
             .cache/ladder
             .cache/master
             .cache/timeline
-            .cache/research
           key: ladder-${{ github.run_id }}
+      - name: Guardar store de investigación
+        if: always()
+        uses: actions/cache/save@v6
+        with:
+          path: .cache/research
+          key: research-${{ github.run_id }}
       - name: Registrar backtest sin fuga (historial de precisión)
         # SUSPENDIDO hasta cerrar la evaluación sellada (docs/sealed_eval_protocol.md): evalúa el 30 % más nuevo de la caché, que incluye la cohorte sellada.
         if: ${{ false }}
