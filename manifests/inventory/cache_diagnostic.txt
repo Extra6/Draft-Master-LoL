@@ -1,0 +1,25 @@
+cache-matched-key: ladder-52398658289
+cache-hit: false
+8.6G	.cache/ladder
+56M	.cache/master
+80M	.cache/timeline
+.cache/ladder/BR 10796 archivos
+.cache/ladder/EUNE 11596 archivos
+.cache/ladder/EUW 11589 archivos
+.cache/ladder/JP 11517 archivos
+.cache/ladder/KR 11745 archivos
+.cache/ladder/LAN 10448 archivos
+.cache/ladder/LAS 10550 archivos
+.cache/ladder/NA 10777 archivos
+.cache/ladder/OCE 11430 archivos
+.cache/ladder/TR 12077 archivos
+.cache/timeline/BR 2060 archivos
+.cache/timeline/EUNE 2006 archivos
+.cache/timeline/EUW 1997 archivos
+.cache/timeline/JP 2010 archivos
+.cache/timeline/KR 2000 archivos
+.cache/timeline/LAN 2036 archivos
+.cache/timeline/LAS 1978 archivos
+.cache/timeline/NA 1948 archivos
+.cache/timeline/OCE 1886 archivos
+.cache/timeline/TR 2005 archivos

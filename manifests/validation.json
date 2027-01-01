@@ -1,18 +1,331 @@
 {
  "schema": "draftmaster-research/1",
- "generatedAt": "2027-01-01T01:19:39.553Z",
+ "generatedAt": "2027-01-01T01:33:58.854Z",
  "normVersion": 1,
  "featureVersion": 1,
- "matches": 0,
- "participants": 0,
- "matchesWithTimeline": 0,
- "timelineFrameRows": 0,
- "states": {},
- "issues": {},
- "coverage": {},
+ "matches": 112486,
+ "participants": 1124860,
+ "matchesWithTimeline": 14234,
+ "timelineFrameRows": 711700,
+ "states": {
+  "FEATURES_BUILT": 112486
+ },
+ "issues": {
+  "winner_missing": 3,
+  "role_ambiguous": 157,
+  "team_roles_incomplete": 157,
+  "inconsistent_winner": 3
+ },
+ "coverage": {
+  "matches.matchId": {
+   "present": 112486,
+   "total": 112486,
+   "pct": 100
+  },
+  "matches.region": {
+   "present": 112486,
+   "total": 112486,
+   "pct": 100
+  },
+  "matches.patch": {
+   "present": 112486,
+   "total": 112486,
+   "pct": 100
+  },
+  "matches.gameVersion": {
+   "present": 112486,
+   "total": 112486,
+   "pct": 100
+  },
+  "matches.queueId": {
+   "present": 112486,
+   "total": 112486,
+   "pct": 100
+  },
+  "matches.gameMode": {
+   "present": 112486,
+   "total": 112486,
+   "pct": 100
+  },
+  "matches.gameCreation": {
+   "present": 112486,
+   "total": 112486,
+   "pct": 100
+  },
+  "matches.gameStart": {
+   "present": 112486,
+   "total": 112486,
+   "pct": 100
+  },
+  "matches.gameEnd": {
+   "present": 112486,
+   "total": 112486,
+   "pct": 100
+  },
+  "matches.durationSec": {
+   "present": 112486,
+   "total": 112486,
+   "pct": 100
+  },
+  "matches.winTeam": {
+   "present": 112483,
+   "total": 112486,
+   "pct": 100
+  },
+  "matches.earlySurrender": {
+   "present": 112486,
+   "total": 112486,
+   "pct": 100
+  },
+  "matches.pickOrderAvailable": {
+   "present": 112486,
+   "total": 112486,
+   "pct": 100
+  },
+  "matches.pickOrderNote": {
+   "present": 112486,
+   "total": 112486,
+   "pct": 100
+  },
+  "matches.hasTimeline": {
+   "present": 112486,
+   "total": 112486,
+   "pct": 100
+  },
+  "matches.schema": {
+   "present": 112486,
+   "total": 112486,
+   "pct": 100
+  },
+  "participants.matchId": {
+   "present": 1124860,
+   "total": 1124860,
+   "pct": 100
+  },
+  "participants.patch": {
+   "present": 1124860,
+   "total": 1124860,
+   "pct": 100
+  },
+  "participants.playerKey": {
+   "present": 1124860,
+   "total": 1124860,
+   "pct": 100
+  },
+  "participants.pid": {
+   "present": 1124860,
+   "total": 1124860,
+   "pct": 100
+  },
+  "participants.teamId": {
+   "present": 1124860,
+   "total": 1124860,
+   "pct": 100
+  },
+  "participants.role": {
+   "present": 1124703,
+   "total": 1124860,
+   "pct": 99.99
+  },
+  "participants.individualPosition": {
+   "present": 1124860,
+   "total": 1124860,
+   "pct": 100
+  },
+  "participants.championId": {
+   "present": 1124860,
+   "total": 1124860,
+   "pct": 100
+  },
+  "participants.championName": {
+   "present": 1124860,
+   "total": 1124860,
+   "pct": 100
+  },
+  "participants.win": {
+   "present": 1124860,
+   "total": 1124860,
+   "pct": 100
+  },
+  "participants.champLevel": {
+   "present": 1124860,
+   "total": 1124860,
+   "pct": 100
+  },
+  "participants.kills": {
+   "present": 1124860,
+   "total": 1124860,
+   "pct": 100
+  },
+  "participants.deaths": {
+   "present": 1124860,
+   "total": 1124860,
+   "pct": 100
+  },
+  "participants.assists": {
+   "present": 1124860,
+   "total": 1124860,
+   "pct": 100
+  },
+  "participants.cs": {
+   "present": 1124860,
+   "total": 1124860,
+   "pct": 100
+  },
+  "participants.goldEarned": {
+   "present": 1124860,
+   "total": 1124860,
+   "pct": 100
+  },
+  "participants.xp": {
+   "present": 1124860,
+   "total": 1124860,
+   "pct": 100
+  },
+  "participants.dmgChamps": {
+   "present": 1124860,
+   "total": 1124860,
+   "pct": 100
+  },
+  "participants.dmgTaken": {
+   "present": 1124860,
+   "total": 1124860,
+   "pct": 100
+  },
+  "participants.dmgObjectives": {
+   "present": 1124860,
+   "total": 1124860,
+   "pct": 100
+  },
+  "participants.dmgTurrets": {
+   "present": 1124860,
+   "total": 1124860,
+   "pct": 100
+  },
+  "participants.physDmg": {
+   "present": 1124860,
+   "total": 1124860,
+   "pct": 100
+  },
+  "participants.magicDmg": {
+   "present": 1124860,
+   "total": 1124860,
+   "pct": 100
+  },
+  "participants.trueDmg": {
+   "present": 1124860,
+   "total": 1124860,
+   "pct": 100
+  },
+  "participants.visionScore": {
+   "present": 1124860,
+   "total": 1124860,
+   "pct": 100
+  },
+  "participants.wardsPlaced": {
+   "present": 1124860,
+   "total": 1124860,
+   "pct": 100
+  },
+  "participants.wardsKilled": {
+   "present": 1124860,
+   "total": 1124860,
+   "pct": 100
+  },
+  "participants.controlWards": {
+   "present": 1124860,
+   "total": 1124860,
+   "pct": 100
+  },
+  "participants.items": {
+   "present": 1124860,
+   "total": 1124860,
+   "pct": 100
+  },
+  "participants.spells": {
+   "present": 1124860,
+   "total": 1124860,
+   "pct": 100
+  },
+  "participants.keystone": {
+   "present": 1124860,
+   "total": 1124860,
+   "pct": 100
+  },
+  "participants.primaryStyle": {
+   "present": 1124860,
+   "total": 1124860,
+   "pct": 100
+  },
+  "participants.subStyle": {
+   "present": 1124860,
+   "total": 1124860,
+   "pct": 100
+  },
+  "participants.runes": {
+   "present": 1124860,
+   "total": 1124860,
+   "pct": 100
+  },
+  "participants.statPerks": {
+   "present": 1124860,
+   "total": 1124860,
+   "pct": 100
+  },
+  "participants.goldPerMinute": {
+   "present": 1124860,
+   "total": 1124860,
+   "pct": 100
+  },
+  "participants.laneMinionsFirst10": {
+   "present": 1124860,
+   "total": 1124860,
+   "pct": 100
+  },
+  "participants.soloKills": {
+   "present": 1124860,
+   "total": 1124860,
+   "pct": 100
+  },
+  "participants.firstBlood": {
+   "present": 1124860,
+   "total": 1124860,
+   "pct": 100
+  },
+  "participants.turretKills": {
+   "present": 1124860,
+   "total": 1124860,
+   "pct": 100
+  },
+  "participants.inhibitorKills": {
+   "present": 1124860,
+   "total": 1124860,
+   "pct": 100
+  },
+  "participants.dragonKills": {
+   "present": 1124860,
+   "total": 1124860,
+   "pct": 100
+  },
+  "participants.baronKills": {
+   "present": 1124860,
+   "total": 1124860,
+   "pct": 100
+  },
+  "participants.timePlayed": {
+   "present": 1124860,
+   "total": 1124860,
+   "pct": 100
+  },
+  "participants.gameWon": {
+   "present": 1124860,
+   "total": 1124860,
+   "pct": 100
+  }
+ },
  "pickOrder": {
   "available": 0,
-  "total": 0,
+  "total": 112486,
   "note": "Match-V5 no expone el pick order; no se infiere de la posición de participantes."
  }
 }
