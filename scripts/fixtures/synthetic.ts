@@ -1,6 +1,6 @@
 /** Fixtures SINTÉTICAS en formato Match-V5 para tests de contratos (no son datos reales). */
 const ROLES = ['TOP', 'JUNGLE', 'MIDDLE', 'BOTTOM', 'UTILITY'];
-export function match(i: number) {
+export function match(i: number): any {
   const parts = Array.from({ length: 10 }, (_, k) => ({ participantId: k + 1, puuid: `puuid-secret-${i}-${k}`, summonerName: 'Nombre', riotIdGameName: 'X', teamId: k < 5 ? 100 : 200, teamPosition: ROLES[k % 5], championId: 1 + k + (i % 7), championName: 'C' + (k + (i % 7)), win: (k < 5) === (i % 2 === 0),
     kills: k, deaths: 2, assists: 3, totalMinionsKilled: 100 + k, neutralMinionsKilled: 0, goldEarned: 9000 + k, champExperience: 9000, champLevel: 14, totalDamageDealtToChampions: 10000, item0: 3006, item1: 0, perks: { styles: [{ style: 8000, selections: [{ perk: 8005 }] }, { style: 8100, selections: [{ perk: 8139 }] }], statPerks: { offense: 5008 } }, challenges: { goldPerMinute: 380 }, summoner1Id: 4, summoner2Id: 14 }));
   return { metadata: { matchId: `LA2_${1000 + i}`, participants: parts.map((p) => p.puuid) }, info: { gameVersion: '16.24.1.1', queueId: 420, gameDuration: 1800, gameCreation: 1, gameEndTimestamp: 2, participants: parts, teams: [{ teamId: 100, win: i % 2 === 0, bans: [{ championId: 5, pickTurn: 1 }] }, { teamId: 200, win: i % 2 !== 0, bans: [{ championId: 6, pickTurn: 2 }] }] } };
