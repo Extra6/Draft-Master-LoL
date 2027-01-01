@@ -27,12 +27,12 @@ export function structuralStatus(t: RichTimeline, durationSec: number): { comple
   return { complete: !notes.length, notes };
 }
 
-export interface BackfillOpts { host: string; candidates: { matchId: string; durationSec: number }[]; prev: Map<string, TLState>; fetchFn: typeof fetch; apiKey: string; runId: string; maxFetch: number; maxMs: number; rps: number; now?: () => number; sleep?: (ms: number) => Promise<void>; onRecord: (s: TLState, t: RichTimeline | null) => void; log?: (s: string) => void }
+export interface BackfillOpts { host: string; candidates: { matchId: string; durationSec: number; prio?: number }[]; prev: Map<string, TLState>; fetchFn: typeof fetch; apiKey: string; runId: string; maxFetch: number; maxMs: number; rps: number; now?: () => number; sleep?: (ms: number) => Promise<void>; onRecord: (s: TLState, t: RichTimeline | null) => void; log?: (s: string) => void }
 export async function backfill(o: BackfillOpts) {
   const now = o.now ?? Date.now; const sleep = o.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms))); const log = o.log ?? console.log;
   const t0 = now(); let rps = o.rps; let fetched = 0; const counts: Record<string, number> = {}; let aborted: string | null = null; let lastAt = 0;
   const todo = o.candidates.filter((c) => hostOfMatch(c.matchId) === o.host).filter((c) => { const p = o.prev.get(c.matchId); return !p || !(p.status === 'TL_COMPLETE' || p.status === 'TL_INCOMPLETE' || p.status === 'TL_NOT_FOUND') && (p.nextAfter ?? 0) <= now(); })
-    .sort((a, b) => fnv(a.matchId) - fnv(b.matchId)); // orden pseudoaleatorio determinista: cualquier prefijo es una muestra sin sesgo de parche/región
+    .sort((a, b) => (a.prio ?? 0) - (b.prio ?? 0) || fnv(a.matchId) - fnv(b.matchId)); // prio 0 = partidas de referencia (ganan elegibilidad); 1 = ya válidas S1 (mejoran a S2). Orden pseudoaleatorio determinista: cualquier prefijo es una muestra sin sesgo de parche/región
   for (const c of todo) {
     if (fetched >= o.maxFetch || now() - t0 > o.maxMs) break;
     const wait = lastAt + 1000 / rps - now(); if (wait > 0) await sleep(wait); lastAt = now();
@@ -69,8 +69,8 @@ if (path.basename(process.argv[1] ?? '') === 'backfill_timelines.ts') {
   if (!host || !indexDir || !stateDir || !outDir) { console.error('faltan --host --index --state-dir --out-dir'); process.exit(2); }
   if (!key) { console.error('RIOT_API_KEY no definido (secreto del repositorio). No se descargó nada.'); process.exit(3); }
   fs.mkdirSync(stateDir, { recursive: true }); fs.mkdirSync(outDir, { recursive: true });
-  const cands: { matchId: string; durationSec: number }[] = [];
-  for (const f of fs.readdirSync(indexDir).filter((x) => x.startsWith('quality-'))) for (const q of readJsonlGz(path.join(indexDir, f))) if (q.tier !== 'X_EXCLUDED' && q.timelineCompleteness !== 'S2_FULL') cands.push({ matchId: q.matchId, durationSec: q.durationSec ?? 1800 });
+  const cands: { matchId: string; durationSec: number; prio?: number }[] = [];
+  for (const f of fs.readdirSync(indexDir).filter((x) => x.startsWith('quality-'))) for (const q of readJsonlGz(path.join(indexDir, f))) if (q.tier !== 'X_EXCLUDED' && q.timelineCompleteness !== 'S2_FULL') cands.push({ matchId: q.matchId, durationSec: q.durationSec ?? 1800, prio: q.tier === 'A_VALID' ? 1 : 0 });
   const stateFile = path.join(stateDir, `state-${host}.jsonl`); const prev = new Map<string, TLState>();
   if (fs.existsSync(stateFile)) for (const l of fs.readFileSync(stateFile, 'utf8').split('\n')) if (l) { const s = JSON.parse(l) as TLState; prev.set(s.matchId, s); }
   const runId = process.env.GITHUB_RUN_ID ?? String(Date.now()); const shard: string[] = []; let n = 0; const out = fs.createWriteStream(stateFile, { flags: 'a' });

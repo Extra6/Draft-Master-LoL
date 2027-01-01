@@ -16,12 +16,14 @@ assert.equal(assessBans(m0, parts, [...mk(100, 5), ...mk(200, 5, 10)]).status, '
 { const b = [...mk(100, 5), ...mk(200, 5, 10)]; b[2].championId = -1; const r = assessBans(m0, parts, b); assert.equal(r.status, 'BANS_SLOTS_FULL_SOME_EMPTY', 'slot vacío ≠ partida corrupta'); assert.equal(r.real, 9); }
 assert.equal(assessBans(m0, parts, [...mk(100, 5)]).status, 'BANS_INCOMPLETE', 'registros faltantes');
 assert.equal(assessBans(m0, parts, []).status, 'BANS_INCOMPLETE');
-{ const b = [...mk(100, 5), ...mk(200, 5, 10)]; b[7].championId = b[1].championId; assert.equal(assessBans(m0, parts, b).status, 'BANS_CORRUPT', 'ban duplicado'); }
+{ const b = [...mk(100, 5), ...mk(200, 5, 10)]; b[3].championId = b[1].championId; assert.equal(assessBans(m0, parts, b).status, 'BANS_CORRUPT', 'ban duplicado dentro del equipo'); }
+{ const b = [...mk(100, 5), ...mk(200, 5, 10)]; b[7].championId = b[1].championId; const r = assessBans(m0, parts, b); assert.equal(r.status, 'BANS_COMPLETE_10', 'mismo campeón baneado por ambos equipos es legítimo'); assert.ok(r.notes.includes('same_champion_banned_by_both_teams')); }
 { const b = [...mk(100, 5), ...mk(200, 5, 10)]; b[0].championId = 100; assert.equal(assessBans(m0, parts, b).status, 'BANS_CORRUPT', 'campeón baneado pero jugado'); }
 { const b = [...mk(100, 5), ...mk(200, 5, 10)]; b[0].championId = -7; assert.equal(assessBans(m0, parts, b).status, 'BANS_CORRUPT', 'id inválido'); }
 { const b = [...mk(100, 5), ...mk(200, 5, 10)]; b[3].teamId = 300; assert.equal(assessBans(m0, parts, b).status, 'BANS_CORRUPT', 'asociación de equipo errónea'); }
 { const b = [...mk(100, 6), ...mk(200, 4, 10)]; assert.notEqual(assessBans(m0, parts, b).status, 'BANS_COMPLETE_10', 'inconsistencia por equipo'); }
 { const b = [...mk(100, 5), ...mk(200, 5, 10)]; b[6].pickTurn = b[0].pickTurn; assert.equal(assessBans(m0, parts, b).status, 'BANS_CORRUPT', 'pickTurn repetido'); }
+{ const b = [...mk(100, 5), ...mk(200, 5, 10)]; b[0].pickTurn = 7; b[6].pickTurn = 1; assert.equal(assessBans(m0, parts, b).status, 'BANS_CORRUPT', 'ban asociado al equipo equivocado según pickTurn'); }
 
 // ---------- pipeline: cada caso sintético debe caer en su tier ----------
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dm-qual-'));

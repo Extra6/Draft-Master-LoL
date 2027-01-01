@@ -51,7 +51,11 @@ export function assessBans(m: { matchId: string }, parts: QPart[], bans: QBan[])
   const turns = bans.map((b) => b.pickTurn).filter((x) => x !== undefined && x !== null);
   if (new Set(turns).size !== turns.length) bad('pickTurn_duplicated');
   const champs = bans.filter((b) => !EMPTY(b.championId)).map((b) => b.championId);
-  if (new Set(champs).size !== champs.length) bad('duplicate_banned_champion');
+  // Evidencia en 112,486 partidas reales: ambos equipos PUEDEN banear el mismo campeón (duplicado entre equipos legítimo, 0 duplicados dentro de un equipo).
+  for (const t of [100, 200]) { const mine = bans.filter((b) => b.teamId === t && !EMPTY(b.championId)).map((b) => b.championId); if (new Set(mine).size !== mine.length) bad('duplicate_ban_within_team'); }
+  if (new Set(champs).size !== champs.length) notes.push('same_champion_banned_by_both_teams');
+  // Patrón observado sin excepciones en los datos reales: equipo 100 → pickTurn 1..5, equipo 200 → 6..10
+  for (const b of bans) if ((b.teamId === 100 && !(b.pickTurn >= 1 && b.pickTurn <= 5)) || (b.teamId === 200 && !(b.pickTurn >= 6 && b.pickTurn <= 10))) { bad('pickTurn_team_pattern_violated'); break; }
   const picked = new Set(parts.map((p) => p.championId));
   if (champs.some((c) => picked.has(c))) bad('banned_champion_was_picked');
   if (bans.some((b) => typeof b.championId !== 'number' || b.championId < -1)) bad('invalid_champion_id');
