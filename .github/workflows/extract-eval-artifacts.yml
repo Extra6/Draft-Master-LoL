@@ -1,0 +1,24 @@
+# Extrae (solo lectura) los artifacts históricos de evaluación del recomendador y los guarda comprimidos en la rama research-data (eval_artifacts/).
+name: Extraer artifacts de evaluación
+on: { workflow_dispatch: {} }
+permissions: { contents: write, actions: read }
+concurrency: research-data-eval
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extraer
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: node scripts/pipeline/extract_eval_artifacts.mjs --out eval_out && du -sh eval_out
+      - name: Publicar en research-data
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for i in 1 2 3 4 5; do
+            git fetch origin research-data --depth=1; rm -rf wt; git worktree add wt FETCH_HEAD --detach
+            rm -rf wt/eval_artifacts; cp -r eval_out wt/eval_artifacts
+            (cd wt && git add -A && git commit -qm "Artifacts de evaluación históricos (extraídos)" && git push origin HEAD:research-data) && break
+            git worktree remove --force wt; sleep $((RANDOM % 15 + 5))
+          done
