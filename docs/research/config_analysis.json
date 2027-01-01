@@ -1,0 +1,447 @@
+{
+ "note": "Reconstrucción desde los artifacts recuperados. Δ = Δpct(ganadores − perdedores) en puntos porcentuales (métrica histórica del proyecto; NO es accuracy de victoria). Combinación entre shards por varianza inversa (efecto fijo).",
+ "run": {
+  "runId": 51758704275,
+  "shards": 12,
+  "matchesPerShard": 800,
+  "totalMatches": 9600,
+  "distinctMatchIds": 9600,
+  "conditions": {
+   "filterViablePool": false,
+   "revealK": 9,
+   "pickOrderMode": "simulated",
+   "strictNoHiddenPoolInjection": true
+  },
+  "testMatchesPerShard": 9698
+ },
+ "structure": {
+  "systems": 296,
+  "baseSystems": 49,
+  "borda247": 247,
+  "pool": [
+   "W",
+   "L",
+   "S",
+   "E",
+   "Q",
+   "B",
+   "T",
+   "P"
+  ],
+  "explanation": "Los Σ{…} son combinaciones Borda (suma de rangos) de subconjuntos ≥2 de 8 miembros (W=winrate, L=wr+lane, S=wr+lane+syn, E=fs rol+cruce, Q=fs equipo-vs-equipo, B=BT fuerza, T=BT+línea+sinergia+cruce, P=BT-pairs). 2^8−8−1=247. No son modelos independientes.",
+  "additiveModelR2ofBordaDelta": 0.819,
+  "memberEffectsPp": {
+   "W": -0.07,
+   "L": -0.01,
+   "S": -0.01,
+   "E": 0.02,
+   "Q": 0.08,
+   "B": 0,
+   "T": 0.11,
+   "P": 0.05
+  },
+  "bordaDeltaRangePp": {
+   "min": 1.51,
+   "max": 1.99
+  },
+  "baseDeltaRangePp": {
+   "min": -0.02,
+   "max": 2.07
+  }
+ },
+ "multiplicity": {
+  "systems": 296,
+  "nominalSignificantPositive": 293,
+  "holmSignificantTwoSided": 293
+ },
+ "honestSelection": {
+  "method": "cross-fitting por mitades de shards (partidas disjuntas): se elige el mejor sistema en una mitad y se reporta su Δ en la otra",
+  "results": [
+   {
+    "selectedOn": "shards pares",
+    "confirmedOn": "shards impares",
+    "best": "Σ{E+Q+T}",
+    "selectionDeltaPp": 2.12,
+    "confirmationDeltaPp": 1.78,
+    "confirmationCI95Pp": [
+     0.93,
+     2.63
+    ],
+    "winrateBaselineOnConfirmationPp": 1.24,
+    "top5MeanConfirmationPp": 1.84,
+    "rankCorrSelVsConf": 0.76,
+    "slopeConfOnSelPp": 0.747
+   },
+   {
+    "selectedOn": "shards impares",
+    "confirmedOn": "shards pares",
+    "best": "personal λ3: Σ{todos}",
+    "selectionDeltaPp": 2.06,
+    "confirmationDeltaPp": 2.07,
+    "confirmationCI95Pp": [
+     1.38,
+     2.77
+    ],
+    "winrateBaselineOnConfirmationPp": 1.42,
+    "top5MeanConfirmationPp": 2.01,
+    "rankCorrSelVsConf": 0.76,
+    "slopeConfOnSelPp": 1.095
+   }
+  ]
+ },
+ "top10Pooled": [
+  {
+   "system": "personal λ3: Σ{todos}",
+   "deltaPp": 2.07,
+   "ci95Pp": [
+    1.57,
+    2.56
+   ],
+   "pNominal": 0,
+   "holmSignificant": true,
+   "heterogeneityQ11df": 5.3,
+   "top10RatePct": 20.8
+  },
+  {
+   "system": "personal λ1.5: Σ{todos}",
+   "deltaPp": 2.05,
+   "ci95Pp": [
+    1.56,
+    2.54
+   ],
+   "pNominal": 0,
+   "holmSignificant": true,
+   "heterogeneityQ11df": 4.2,
+   "top10RatePct": 16.2
+  },
+  {
+   "system": "personal λ3: Q",
+   "deltaPp": 2.01,
+   "ci95Pp": [
+    1.38,
+    2.64
+   ],
+   "pNominal": 0,
+   "holmSignificant": true,
+   "heterogeneityQ11df": 6.3,
+   "top10RatePct": 23.4
+  },
+  {
+   "system": "personal λ3: P",
+   "deltaPp": 2.01,
+   "ci95Pp": [
+    1.53,
+    2.48
+   ],
+   "pNominal": 0,
+   "holmSignificant": true,
+   "heterogeneityQ11df": 9.1,
+   "top10RatePct": 27.3
+  },
+  {
+   "system": "Σ{E+Q+T+P}",
+   "deltaPp": 1.99,
+   "ci95Pp": [
+    1.42,
+    2.55
+   ],
+   "pNominal": 0,
+   "holmSignificant": true,
+   "heterogeneityQ11df": 4.4,
+   "top10RatePct": 13.9
+  },
+  {
+   "system": "Σ{Q+T+P}",
+   "deltaPp": 1.98,
+   "ci95Pp": [
+    1.38,
+    2.59
+   ],
+   "pNominal": 0,
+   "holmSignificant": true,
+   "heterogeneityQ11df": 3.8,
+   "top10RatePct": 16.4
+  },
+  {
+   "system": "Σ{T+P}",
+   "deltaPp": 1.98,
+   "ci95Pp": [
+    1.42,
+    2.54
+   ],
+   "pNominal": 0,
+   "holmSignificant": true,
+   "heterogeneityQ11df": 3,
+   "top10RatePct": 17.6
+  },
+  {
+   "system": "personal λ1.5: Q",
+   "deltaPp": 1.98,
+   "ci95Pp": [
+    1.32,
+    2.64
+   ],
+   "pNominal": 0,
+   "holmSignificant": true,
+   "heterogeneityQ11df": 6,
+   "top10RatePct": 20.3
+  },
+  {
+   "system": "personal λ3: T",
+   "deltaPp": 1.97,
+   "ci95Pp": [
+    1.35,
+    2.6
+   ],
+   "pNominal": 0,
+   "holmSignificant": true,
+   "heterogeneityQ11df": 4,
+   "top10RatePct": 24.5
+  },
+  {
+   "system": "Σ{E+T+P}",
+   "deltaPp": 1.97,
+   "ci95Pp": [
+    1.46,
+    2.49
+   ],
+   "pNominal": 0,
+   "holmSignificant": true,
+   "heterogeneityQ11df": 4.7,
+   "top10RatePct": 14
+  }
+ ],
+ "bottom5Pooled": [
+  {
+   "system": "hybrid 75%",
+   "deltaPp": 1.28,
+   "ci95Pp": [
+    0.94,
+    1.62
+   ],
+   "pNominal": 0,
+   "holmSignificant": true,
+   "heterogeneityQ11df": 10.1,
+   "top10RatePct": 9
+  },
+  {
+   "system": "fs: solo enemigos (línea+cruce, sin rol)",
+   "deltaPp": 1.13,
+   "ci95Pp": [
+    0.45,
+    1.81
+   ],
+   "pNominal": 0.0011,
+   "holmSignificant": true,
+   "heterogeneityQ11df": 7.5,
+   "top10RatePct": 18.6
+  },
+  {
+   "system": "fs: solo aliados (sinergia, sin rol)",
+   "deltaPp": 0.37,
+   "ci95Pp": [
+    -0.27,
+    1.01
+   ],
+   "pNominal": 0.2598,
+   "holmSignificant": false,
+   "heterogeneityQ11df": 6.4,
+   "top10RatePct": 17.5
+  },
+  {
+   "system": "engine",
+   "deltaPp": 0.03,
+   "ci95Pp": [
+    -0.29,
+    0.34
+   ],
+   "pNominal": 0.8704,
+   "holmSignificant": false,
+   "heterogeneityQ11df": 12.9,
+   "top10RatePct": 14.5
+  },
+  {
+   "system": "BT-pairs: solo sinergia",
+   "deltaPp": -0.02,
+   "ci95Pp": [
+    -0.72,
+    0.68
+   ],
+   "pNominal": 0.9511,
+   "holmSignificant": false,
+   "heterogeneityQ11df": 6.1,
+   "top10RatePct": 27.1
+  }
+ ],
+ "keySystemsPooled": [
+  {
+   "system": "winrate",
+   "deltaPp": 1.33,
+   "ci95Pp": [
+    0.98,
+    1.67
+   ],
+   "pNominal": 0,
+   "holmSignificant": true,
+   "heterogeneityQ11df": 9.3,
+   "top10RatePct": 5.9
+  },
+  {
+   "system": "wr+lane",
+   "deltaPp": 1.55,
+   "ci95Pp": [
+    0.99,
+    2.12
+   ],
+   "pNominal": 0,
+   "holmSignificant": true,
+   "heterogeneityQ11df": 4,
+   "top10RatePct": 12.6
+  },
+  {
+   "system": "wr+lane+syn",
+   "deltaPp": 1.58,
+   "ci95Pp": [
+    0.99,
+    2.17
+   ],
+   "pNominal": 0,
+   "holmSignificant": true,
+   "heterogeneityQ11df": 3,
+   "top10RatePct": 14
+  },
+  {
+   "system": "engine",
+   "deltaPp": 0.03,
+   "ci95Pp": [
+    -0.29,
+    0.34
+   ],
+   "pNominal": 0.8704,
+   "holmSignificant": false,
+   "heterogeneityQ11df": 12.9,
+   "top10RatePct": 14.5
+  },
+  {
+   "system": "hybrid 75%",
+   "deltaPp": 1.28,
+   "ci95Pp": [
+    0.94,
+    1.62
+   ],
+   "pNominal": 0,
+   "holmSignificant": true,
+   "heterogeneityQ11df": 10.1,
+   "top10RatePct": 9
+  },
+  {
+   "system": "logistic_L2",
+   "deltaPp": 1.64,
+   "ci95Pp": [
+    1.18,
+    2.11
+   ],
+   "pNominal": 0,
+   "holmSignificant": true,
+   "heterogeneityQ11df": 2.6,
+   "top10RatePct": 8.5
+  },
+  {
+   "system": "BT: solo fuerza",
+   "deltaPp": 1.6,
+   "ci95Pp": [
+    1.16,
+    2.04
+   ],
+   "pNominal": 0,
+   "holmSignificant": true,
+   "heterogeneityQ11df": 7.1,
+   "top10RatePct": 20
+  },
+  {
+   "system": "BT+línea",
+   "deltaPp": 1.54,
+   "ci95Pp": [
+    0.88,
+    2.2
+   ],
+   "pNominal": 0,
+   "holmSignificant": true,
+   "heterogeneityQ11df": 6.4,
+   "top10RatePct": 18.7
+  },
+  {
+   "system": "BT-pairs: completo (fuerza+sinergia+cruces)",
+   "deltaPp": 1.85,
+   "ci95Pp": [
+    1.37,
+    2.32
+   ],
+   "pNominal": 0,
+   "holmSignificant": true,
+   "heterogeneityQ11df": 8.1,
+   "top10RatePct": 19.5
+  },
+  {
+   "system": "personal λ1.5: combo BT+línea",
+   "deltaPp": 1.76,
+   "ci95Pp": [
+    1.16,
+    2.37
+   ],
+   "pNominal": 0,
+   "holmSignificant": true,
+   "heterogeneityQ11df": 6.1,
+   "top10RatePct": 20.9
+  }
+ ],
+ "pairedPooled": {
+  "wr+lane − winrate": {
+   "diffPp": 0.22,
+   "ci95Pp": [
+    -0.29,
+    0.73
+   ]
+  },
+  "engine − winrate": {
+   "diffPp": -1.31,
+   "ci95Pp": [
+    -1.79,
+    -0.83
+   ]
+  },
+  "BT+línea − winrate": {
+   "diffPp": 0.2,
+   "ci95Pp": [
+    -0.42,
+    0.82
+   ]
+  },
+  "BT-pairs completo − BT solo fuerza": null,
+  "hybrid 75% − engine": {
+   "diffPp": 1.26,
+   "ci95Pp": [
+    0.86,
+    1.67
+   ]
+  },
+  "personal λ1.5 BT+línea − BT+línea": null
+ },
+ "reproducibility": {
+  "matchIdsSha256PerShard": [
+   "f98e455758f28aa86adbe339a2ce55c3c653450e3bff4029e684a4816f2569ab",
+   "d8916782794b245dee733b4d0ecc08034f6ba8b92f97807a91aedfb4cbade67b",
+   "5b580a1ac58a769f3995ac9774c28cb8e4153a549c354bedff004116ad754706",
+   "4b93c43c7ad171c2553e7308d634e65ee4567e5c8425e9c51f25058e24a6fb78",
+   "5531e6bf23139ac537c955bff00ddb0526738ecfbafd8bfa69faa7798e39f22d",
+   "b9a3efd2e6506a1bfeed4c3892ca0431d1cfefc6aa5e007bb8cd570075bfc55e",
+   "49f76f86e518eea02d7059ea002d3d48b57d42828eb891581a4c24489f188875",
+   "89d36a5fff59913a3e565194a334148d5eeae7947c1c9cb0a086889c8d1337e8",
+   "ef7dd674b28582e529adfc8b8027f7107d3fbe6434630eee9a91b808b2a04f40",
+   "084a0e12cf9070b8af95f6a187814ccea04a00331c8b73fd6a62c206f5e1adc4",
+   "02989ed75548c58cfe80ce5ee524f2c801b2e9fce9028c05c837aee9573636ef",
+   "8a7308590c4febe82b121fc5cfd4d2f4c46a58d11326e00f4bc7cf13f51f85ec"
+  ],
+  "codeHeadSha": "95b124180c02074ada51105d38ae5d982b3b95d6"
+ }
+}
