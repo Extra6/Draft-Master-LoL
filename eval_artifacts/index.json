@@ -1,0 +1,1924 @@
+[
+ {
+  "id": 17881391274,
+  "name": "recommender-eval-shard-2",
+  "runId": 51850768143,
+  "createdAt": "2026-12-26T00:13:42Z",
+  "headSha": "66ae276e4b8e64b419ae3c8b67ebd9a50bae918a",
+  "files": [
+   "17881391274__recommender-eval-shard-2__eval_rec_2.json.gz",
+   "17881391274__recommender-eval-shard-2__eval_recommender_2.txt.gz"
+  ]
+ },
+ {
+  "id": 17881375320,
+  "name": "recommender-eval-shard-10",
+  "runId": 51850768143,
+  "createdAt": "2026-12-26T00:09:29Z",
+  "headSha": "66ae276e4b8e64b419ae3c8b67ebd9a50bae918a",
+  "files": [
+   "17881375320__recommender-eval-shard-10__eval_rec_10.json.gz",
+   "17881375320__recommender-eval-shard-10__eval_recommender_10.txt.gz"
+  ]
+ },
+ {
+  "id": 17881017224,
+  "name": "recommender-eval",
+  "runId": 51850768143,
+  "createdAt": "2026-12-26T00:23:07Z",
+  "headSha": "66ae276e4b8e64b419ae3c8b67ebd9a50bae918a",
+  "files": [
+   "17881017224__recommender-eval__eval_rec_merged.json.gz",
+   "17881017224__recommender-eval__eval_recommender_merged.txt.gz"
+  ]
+ },
+ {
+  "id": 17880949739,
+  "name": "recommender-eval-shard-9",
+  "runId": 51850768143,
+  "createdAt": "2026-12-26T00:22:36Z",
+  "headSha": "66ae276e4b8e64b419ae3c8b67ebd9a50bae918a",
+  "files": [
+   "17880949739__recommender-eval-shard-9__eval_rec_9.json.gz",
+   "17880949739__recommender-eval-shard-9__eval_recommender_9.txt.gz"
+  ]
+ },
+ {
+  "id": 17880540322,
+  "name": "recommender-eval-shard-11",
+  "runId": 51850768143,
+  "createdAt": "2026-12-25T23:51:05Z",
+  "headSha": "66ae276e4b8e64b419ae3c8b67ebd9a50bae918a",
+  "files": [
+   "17880540322__recommender-eval-shard-11__eval_rec_11.json.gz",
+   "17880540322__recommender-eval-shard-11__eval_recommender_11.txt.gz"
+  ]
+ },
+ {
+  "id": 17880120470,
+  "name": "recommender-eval-shard-1",
+  "runId": 51850768143,
+  "createdAt": "2026-12-25T23:40:04Z",
+  "headSha": "66ae276e4b8e64b419ae3c8b67ebd9a50bae918a",
+  "files": [
+   "17880120470__recommender-eval-shard-1__eval_rec_1.json.gz",
+   "17880120470__recommender-eval-shard-1__eval_recommender_1.txt.gz"
+  ]
+ },
+ {
+  "id": 17879941300,
+  "name": "recommender-eval-shard-5",
+  "runId": 51850768143,
+  "createdAt": "2026-12-25T23:40:17Z",
+  "headSha": "66ae276e4b8e64b419ae3c8b67ebd9a50bae918a",
+  "files": [
+   "17879941300__recommender-eval-shard-5__eval_rec_5.json.gz",
+   "17879941300__recommender-eval-shard-5__eval_recommender_5.txt.gz"
+  ]
+ },
+ {
+  "id": 17879547974,
+  "name": "recommender-eval-shard-6",
+  "runId": 51850768143,
+  "createdAt": "2026-12-25T23:40:05Z",
+  "headSha": "66ae276e4b8e64b419ae3c8b67ebd9a50bae918a",
+  "files": [
+   "17879547974__recommender-eval-shard-6__eval_rec_6.json.gz",
+   "17879547974__recommender-eval-shard-6__eval_recommender_6.txt.gz"
+  ]
+ },
+ {
+  "id": 17878969597,
+  "name": "recommender-eval-shard-0",
+  "runId": 51850768143,
+  "createdAt": "2026-12-25T23:34:23Z",
+  "headSha": "66ae276e4b8e64b419ae3c8b67ebd9a50bae918a",
+  "files": [
+   "17878969597__recommender-eval-shard-0__eval_rec_0.json.gz",
+   "17878969597__recommender-eval-shard-0__eval_recommender_0.txt.gz"
+  ]
+ },
+ {
+  "id": 17878650582,
+  "name": "recommender-eval-shard-7",
+  "runId": 51850768143,
+  "createdAt": "2026-12-25T23:09:14Z",
+  "headSha": "66ae276e4b8e64b419ae3c8b67ebd9a50bae918a",
+  "files": [
+   "17878650582__recommender-eval-shard-7__eval_rec_7.json.gz",
+   "17878650582__recommender-eval-shard-7__eval_recommender_7.txt.gz"
+  ]
+ },
+ {
+  "id": 17878292180,
+  "name": "recommender-eval-shard-8",
+  "runId": 51850768143,
+  "createdAt": "2026-12-25T23:06:28Z",
+  "headSha": "66ae276e4b8e64b419ae3c8b67ebd9a50bae918a",
+  "files": [
+   "17878292180__recommender-eval-shard-8__eval_rec_8.json.gz",
+   "17878292180__recommender-eval-shard-8__eval_recommender_8.txt.gz"
+  ]
+ },
+ {
+  "id": 17877951767,
+  "name": "recommender-eval-shard-4",
+  "runId": 51850768143,
+  "createdAt": "2026-12-25T23:06:02Z",
+  "headSha": "66ae276e4b8e64b419ae3c8b67ebd9a50bae918a",
+  "files": [
+   "17877951767__recommender-eval-shard-4__eval_rec_4.json.gz",
+   "17877951767__recommender-eval-shard-4__eval_recommender_4.txt.gz"
+  ]
+ },
+ {
+  "id": 17876969789,
+  "name": "recommender-eval-shard-3",
+  "runId": 51850768143,
+  "createdAt": "2026-12-25T23:10:17Z",
+  "headSha": "66ae276e4b8e64b419ae3c8b67ebd9a50bae918a",
+  "files": [
+   "17876969789__recommender-eval-shard-3__eval_rec_3.json.gz",
+   "17876969789__recommender-eval-shard-3__eval_recommender_3.txt.gz"
+  ]
+ },
+ {
+  "id": 17874355182,
+  "name": "recommender-holdout-51850768143",
+  "runId": 51850768143,
+  "createdAt": "2026-12-25T21:32:13Z",
+  "headSha": "66ae276e4b8e64b419ae3c8b67ebd9a50bae918a",
+  "files": [
+   "17874355182__recommender-holdout-51850768143__cut.json.gz",
+   "17874355182__recommender-holdout-51850768143__holdout_manifest.json.gz"
+  ]
+ },
+ {
+  "id": 17866086520,
+  "name": "recommender-eval-shard-10",
+  "runId": 51808725063,
+  "createdAt": "2026-12-25T18:38:21Z",
+  "headSha": "e7c75a2d4cf1a539681d53f2d26ad53f593b24b4",
+  "files": [
+   "17866086520__recommender-eval-shard-10__eval_rec_10.json.gz",
+   "17866086520__recommender-eval-shard-10__eval_recommender_10.txt.gz"
+  ]
+ },
+ {
+  "id": 17865860434,
+  "name": "recommender-eval-shard-1",
+  "runId": 51808725063,
+  "createdAt": "2026-12-25T18:25:36Z",
+  "headSha": "e7c75a2d4cf1a539681d53f2d26ad53f593b24b4",
+  "files": [
+   "17865860434__recommender-eval-shard-1__eval_rec_1.json.gz",
+   "17865860434__recommender-eval-shard-1__eval_recommender_1.txt.gz"
+  ]
+ },
+ {
+  "id": 17865583073,
+  "name": "recommender-eval",
+  "runId": 51808725063,
+  "createdAt": "2026-12-25T18:38:53Z",
+  "headSha": "e7c75a2d4cf1a539681d53f2d26ad53f593b24b4",
+  "files": [
+   "17865583073__recommender-eval__eval_rec_merged.json.gz",
+   "17865583073__recommender-eval__eval_recommender_merged.txt.gz"
+  ]
+ },
+ {
+  "id": 17865358342,
+  "name": "recommender-eval-shard-11",
+  "runId": 51808725063,
+  "createdAt": "2026-12-25T18:27:24Z",
+  "headSha": "e7c75a2d4cf1a539681d53f2d26ad53f593b24b4",
+  "files": [
+   "17865358342__recommender-eval-shard-11__eval_rec_11.json.gz",
+   "17865358342__recommender-eval-shard-11__eval_recommender_11.txt.gz"
+  ]
+ },
+ {
+  "id": 17865270395,
+  "name": "recommender-eval-shard-3",
+  "runId": 51808725063,
+  "createdAt": "2026-12-25T18:12:10Z",
+  "headSha": "e7c75a2d4cf1a539681d53f2d26ad53f593b24b4",
+  "files": [
+   "17865270395__recommender-eval-shard-3__eval_rec_3.json.gz",
+   "17865270395__recommender-eval-shard-3__eval_recommender_3.txt.gz"
+  ]
+ },
+ {
+  "id": 17864834621,
+  "name": "recommender-eval-shard-4",
+  "runId": 51808725063,
+  "createdAt": "2026-12-25T18:22:57Z",
+  "headSha": "e7c75a2d4cf1a539681d53f2d26ad53f593b24b4",
+  "files": [
+   "17864834621__recommender-eval-shard-4__eval_rec_4.json.gz",
+   "17864834621__recommender-eval-shard-4__eval_recommender_4.txt.gz"
+  ]
+ },
+ {
+  "id": 17864001473,
+  "name": "recommender-eval-shard-5",
+  "runId": 51808725063,
+  "createdAt": "2026-12-25T17:54:49Z",
+  "headSha": "e7c75a2d4cf1a539681d53f2d26ad53f593b24b4",
+  "files": [
+   "17864001473__recommender-eval-shard-5__eval_rec_5.json.gz",
+   "17864001473__recommender-eval-shard-5__eval_recommender_5.txt.gz"
+  ]
+ },
+ {
+  "id": 17863257649,
+  "name": "recommender-eval-shard-6",
+  "runId": 51808725063,
+  "createdAt": "2026-12-25T17:45:15Z",
+  "headSha": "e7c75a2d4cf1a539681d53f2d26ad53f593b24b4",
+  "files": [
+   "17863257649__recommender-eval-shard-6__eval_rec_6.json.gz",
+   "17863257649__recommender-eval-shard-6__eval_recommender_6.txt.gz"
+  ]
+ },
+ {
+  "id": 17863104912,
+  "name": "recommender-eval-shard-7",
+  "runId": 51808725063,
+  "createdAt": "2026-12-25T17:55:55Z",
+  "headSha": "e7c75a2d4cf1a539681d53f2d26ad53f593b24b4",
+  "files": [
+   "17863104912__recommender-eval-shard-7__eval_rec_7.json.gz",
+   "17863104912__recommender-eval-shard-7__eval_recommender_7.txt.gz"
+  ]
+ },
+ {
+  "id": 17862775721,
+  "name": "recommender-eval-shard-9",
+  "runId": 51808725063,
+  "createdAt": "2026-12-25T17:19:45Z",
+  "headSha": "e7c75a2d4cf1a539681d53f2d26ad53f593b24b4",
+  "files": [
+   "17862775721__recommender-eval-shard-9__eval_rec_9.json.gz",
+   "17862775721__recommender-eval-shard-9__eval_recommender_9.txt.gz"
+  ]
+ },
+ {
+  "id": 17862711277,
+  "name": "recommender-eval-shard-0",
+  "runId": 51808725063,
+  "createdAt": "2026-12-25T17:20:49Z",
+  "headSha": "e7c75a2d4cf1a539681d53f2d26ad53f593b24b4",
+  "files": [
+   "17862711277__recommender-eval-shard-0__eval_rec_0.json.gz",
+   "17862711277__recommender-eval-shard-0__eval_recommender_0.txt.gz"
+  ]
+ },
+ {
+  "id": 17862507979,
+  "name": "recommender-eval-shard-8",
+  "runId": 51808725063,
+  "createdAt": "2026-12-25T17:39:12Z",
+  "headSha": "e7c75a2d4cf1a539681d53f2d26ad53f593b24b4",
+  "files": [
+   "17862507979__recommender-eval-shard-8__eval_rec_8.json.gz",
+   "17862507979__recommender-eval-shard-8__eval_recommender_8.txt.gz"
+  ]
+ },
+ {
+  "id": 17861387644,
+  "name": "recommender-eval-shard-2",
+  "runId": 51808725063,
+  "createdAt": "2026-12-25T17:12:50Z",
+  "headSha": "e7c75a2d4cf1a539681d53f2d26ad53f593b24b4",
+  "files": [
+   "17861387644__recommender-eval-shard-2__eval_rec_2.json.gz",
+   "17861387644__recommender-eval-shard-2__eval_recommender_2.txt.gz"
+  ]
+ },
+ {
+  "id": 17857078589,
+  "name": "recommender-holdout-51808725063",
+  "runId": 51808725063,
+  "createdAt": "2026-12-25T15:42:53Z",
+  "headSha": "e7c75a2d4cf1a539681d53f2d26ad53f593b24b4",
+  "files": [
+   "17857078589__recommender-holdout-51808725063__cut.json.gz",
+   "17857078589__recommender-holdout-51808725063__holdout_manifest.json.gz"
+  ]
+ },
+ {
+  "id": 17850600342,
+  "name": "recommender-eval-shard-3",
+  "runId": 51758704275,
+  "createdAt": "2026-12-25T13:07:44Z",
+  "headSha": "95b124180c02074ada51105d38ae5d982b3b95d6",
+  "files": [
+   "17850600342__recommender-eval-shard-3__eval_rec_3.json.gz",
+   "17850600342__recommender-eval-shard-3__eval_recommender_3.txt.gz"
+  ]
+ },
+ {
+  "id": 17850178485,
+  "name": "recommender-eval",
+  "runId": 51758704275,
+  "createdAt": "2026-12-25T13:08:22Z",
+  "headSha": "95b124180c02074ada51105d38ae5d982b3b95d6",
+  "files": [
+   "17850178485__recommender-eval__eval_rec_merged.json.gz",
+   "17850178485__recommender-eval__eval_recommender_merged.txt.gz"
+  ]
+ },
+ {
+  "id": 17848223715,
+  "name": "recommender-eval-shard-5",
+  "runId": 51758704275,
+  "createdAt": "2026-12-25T12:28:42Z",
+  "headSha": "95b124180c02074ada51105d38ae5d982b3b95d6",
+  "files": [
+   "17848223715__recommender-eval-shard-5__eval_rec_5.json.gz",
+   "17848223715__recommender-eval-shard-5__eval_recommender_5.txt.gz"
+  ]
+ },
+ {
+  "id": 17848072523,
+  "name": "recommender-eval-shard-11",
+  "runId": 51758704275,
+  "createdAt": "2026-12-25T12:27:55Z",
+  "headSha": "95b124180c02074ada51105d38ae5d982b3b95d6",
+  "files": [
+   "17848072523__recommender-eval-shard-11__eval_rec_11.json.gz",
+   "17848072523__recommender-eval-shard-11__eval_recommender_11.txt.gz"
+  ]
+ },
+ {
+  "id": 17847519910,
+  "name": "recommender-eval-shard-8",
+  "runId": 51758704275,
+  "createdAt": "2026-12-25T12:32:47Z",
+  "headSha": "95b124180c02074ada51105d38ae5d982b3b95d6",
+  "files": [
+   "17847519910__recommender-eval-shard-8__eval_rec_8.json.gz",
+   "17847519910__recommender-eval-shard-8__eval_recommender_8.txt.gz"
+  ]
+ },
+ {
+  "id": 17846550040,
+  "name": "recommender-eval-shard-0",
+  "runId": 51758704275,
+  "createdAt": "2026-12-25T11:36:07Z",
+  "headSha": "95b124180c02074ada51105d38ae5d982b3b95d6",
+  "files": [
+   "17846550040__recommender-eval-shard-0__eval_rec_0.json.gz",
+   "17846550040__recommender-eval-shard-0__eval_recommender_0.txt.gz"
+  ]
+ },
+ {
+  "id": 17846466123,
+  "name": "recommender-eval-shard-1",
+  "runId": 51758704275,
+  "createdAt": "2026-12-25T11:39:50Z",
+  "headSha": "95b124180c02074ada51105d38ae5d982b3b95d6",
+  "files": [
+   "17846466123__recommender-eval-shard-1__eval_rec_1.json.gz",
+   "17846466123__recommender-eval-shard-1__eval_recommender_1.txt.gz"
+  ]
+ },
+ {
+  "id": 17845867327,
+  "name": "recommender-eval-shard-2",
+  "runId": 51758704275,
+  "createdAt": "2026-12-25T11:43:50Z",
+  "headSha": "95b124180c02074ada51105d38ae5d982b3b95d6",
+  "files": [
+   "17845867327__recommender-eval-shard-2__eval_rec_2.json.gz",
+   "17845867327__recommender-eval-shard-2__eval_recommender_2.txt.gz"
+  ]
+ },
+ {
+  "id": 17845757141,
+  "name": "recommender-eval-shard-4",
+  "runId": 51758704275,
+  "createdAt": "2026-12-25T11:39:23Z",
+  "headSha": "95b124180c02074ada51105d38ae5d982b3b95d6",
+  "files": [
+   "17845757141__recommender-eval-shard-4__eval_rec_4.json.gz",
+   "17845757141__recommender-eval-shard-4__eval_recommender_4.txt.gz"
+  ]
+ },
+ {
+  "id": 17845574239,
+  "name": "recommender-eval-shard-6",
+  "runId": 51758704275,
+  "createdAt": "2026-12-25T11:46:45Z",
+  "headSha": "95b124180c02074ada51105d38ae5d982b3b95d6",
+  "files": [
+   "17845574239__recommender-eval-shard-6__eval_rec_6.json.gz",
+   "17845574239__recommender-eval-shard-6__eval_recommender_6.txt.gz"
+  ]
+ },
+ {
+  "id": 17845531115,
+  "name": "recommender-eval",
+  "runId": 51756684581,
+  "createdAt": "2026-12-25T11:25:08Z",
+  "headSha": "d2344ccd396b0765995ebb3ab778b15a717c4d9b",
+  "files": [
+   "17845531115__recommender-eval__eval_rec_merged.json.gz",
+   "17845531115__recommender-eval__eval_recommender_merged.txt.gz"
+  ]
+ },
+ {
+  "id": 17845326648,
+  "name": "recommender-eval-shard-8",
+  "runId": 51756684581,
+  "createdAt": "2026-12-25T11:24:34Z",
+  "headSha": "d2344ccd396b0765995ebb3ab778b15a717c4d9b",
+  "files": [
+   "17845326648__recommender-eval-shard-8__eval_rec_8.json.gz",
+   "17845326648__recommender-eval-shard-8__eval_recommender_8.txt.gz"
+  ]
+ },
+ {
+  "id": 17844957202,
+  "name": "recommender-eval-shard-3",
+  "runId": 51756684581,
+  "createdAt": "2026-12-25T11:23:47Z",
+  "headSha": "d2344ccd396b0765995ebb3ab778b15a717c4d9b",
+  "files": [
+   "17844957202__recommender-eval-shard-3__eval_rec_3.json.gz",
+   "17844957202__recommender-eval-shard-3__eval_recommender_3.txt.gz"
+  ]
+ },
+ {
+  "id": 17844762332,
+  "name": "recommender-eval-shard-1",
+  "runId": 51756684581,
+  "createdAt": "2026-12-25T11:16:49Z",
+  "headSha": "d2344ccd396b0765995ebb3ab778b15a717c4d9b",
+  "files": [
+   "17844762332__recommender-eval-shard-1__eval_rec_1.json.gz",
+   "17844762332__recommender-eval-shard-1__eval_recommender_1.txt.gz"
+  ]
+ },
+ {
+  "id": 17844473216,
+  "name": "recommender-eval-shard-9",
+  "runId": 51758704275,
+  "createdAt": "2026-12-25T11:07:37Z",
+  "headSha": "95b124180c02074ada51105d38ae5d982b3b95d6",
+  "files": [
+   "17844473216__recommender-eval-shard-9__eval_rec_9.json.gz",
+   "17844473216__recommender-eval-shard-9__eval_recommender_9.txt.gz"
+  ]
+ },
+ {
+  "id": 17844084585,
+  "name": "recommender-eval-shard-7",
+  "runId": 51756684581,
+  "createdAt": "2026-12-25T11:24:29Z",
+  "headSha": "d2344ccd396b0765995ebb3ab778b15a717c4d9b",
+  "files": [
+   "17844084585__recommender-eval-shard-7__eval_rec_7.json.gz",
+   "17844084585__recommender-eval-shard-7__eval_recommender_7.txt.gz"
+  ]
+ },
+ {
+  "id": 17843952283,
+  "name": "recommender-eval-shard-5",
+  "runId": 51756684581,
+  "createdAt": "2026-12-25T10:51:59Z",
+  "headSha": "d2344ccd396b0765995ebb3ab778b15a717c4d9b",
+  "files": [
+   "17843952283__recommender-eval-shard-5__eval_rec_5.json.gz",
+   "17843952283__recommender-eval-shard-5__eval_recommender_5.txt.gz"
+  ]
+ },
+ {
+  "id": 17843686865,
+  "name": "recommender-eval-shard-11",
+  "runId": 51756684581,
+  "createdAt": "2026-12-25T10:51:05Z",
+  "headSha": "d2344ccd396b0765995ebb3ab778b15a717c4d9b",
+  "files": [
+   "17843686865__recommender-eval-shard-11__eval_rec_11.json.gz",
+   "17843686865__recommender-eval-shard-11__eval_recommender_11.txt.gz"
+  ]
+ },
+ {
+  "id": 17843577418,
+  "name": "recommender-eval-shard-7",
+  "runId": 51758704275,
+  "createdAt": "2026-12-25T10:56:03Z",
+  "headSha": "95b124180c02074ada51105d38ae5d982b3b95d6",
+  "files": [
+   "17843577418__recommender-eval-shard-7__eval_rec_7.json.gz",
+   "17843577418__recommender-eval-shard-7__eval_recommender_7.txt.gz"
+  ]
+ },
+ {
+  "id": 17843505901,
+  "name": "recommender-eval-shard-10",
+  "runId": 51756684581,
+  "createdAt": "2026-12-25T10:40:09Z",
+  "headSha": "d2344ccd396b0765995ebb3ab778b15a717c4d9b",
+  "files": [
+   "17843505901__recommender-eval-shard-10__eval_rec_10.json.gz",
+   "17843505901__recommender-eval-shard-10__eval_recommender_10.txt.gz"
+  ]
+ },
+ {
+  "id": 17842915977,
+  "name": "recommender-eval-shard-4",
+  "runId": 51756684581,
+  "createdAt": "2026-12-25T10:29:39Z",
+  "headSha": "d2344ccd396b0765995ebb3ab778b15a717c4d9b",
+  "files": [
+   "17842915977__recommender-eval-shard-4__eval_rec_4.json.gz",
+   "17842915977__recommender-eval-shard-4__eval_recommender_4.txt.gz"
+  ]
+ },
+ {
+  "id": 17842513642,
+  "name": "recommender-eval-shard-10",
+  "runId": 51758704275,
+  "createdAt": "2026-12-25T10:27:54Z",
+  "headSha": "95b124180c02074ada51105d38ae5d982b3b95d6",
+  "files": [
+   "17842513642__recommender-eval-shard-10__eval_rec_10.json.gz",
+   "17842513642__recommender-eval-shard-10__eval_recommender_10.txt.gz"
+  ]
+ },
+ {
+  "id": 17842329308,
+  "name": "recommender-eval-shard-0",
+  "runId": 51756684581,
+  "createdAt": "2026-12-25T10:45:51Z",
+  "headSha": "d2344ccd396b0765995ebb3ab778b15a717c4d9b",
+  "files": [
+   "17842329308__recommender-eval-shard-0__eval_rec_0.json.gz",
+   "17842329308__recommender-eval-shard-0__eval_recommender_0.txt.gz"
+  ]
+ },
+ {
+  "id": 17842318180,
+  "name": "recommender-eval-shard-9",
+  "runId": 51756684581,
+  "createdAt": "2026-12-25T10:36:40Z",
+  "headSha": "d2344ccd396b0765995ebb3ab778b15a717c4d9b",
+  "files": [
+   "17842318180__recommender-eval-shard-9__eval_rec_9.json.gz",
+   "17842318180__recommender-eval-shard-9__eval_recommender_9.txt.gz"
+  ]
+ },
+ {
+  "id": 17842106197,
+  "name": "recommender-eval-shard-6",
+  "runId": 51756684581,
+  "createdAt": "2026-12-25T10:17:52Z",
+  "headSha": "d2344ccd396b0765995ebb3ab778b15a717c4d9b",
+  "files": [
+   "17842106197__recommender-eval-shard-6__eval_rec_6.json.gz",
+   "17842106197__recommender-eval-shard-6__eval_recommender_6.txt.gz"
+  ]
+ },
+ {
+  "id": 17840814304,
+  "name": "recommender-eval-shard-2",
+  "runId": 51756684581,
+  "createdAt": "2026-12-25T10:16:13Z",
+  "headSha": "d2344ccd396b0765995ebb3ab778b15a717c4d9b",
+  "files": [
+   "17840814304__recommender-eval-shard-2__eval_rec_2.json.gz",
+   "17840814304__recommender-eval-shard-2__eval_recommender_2.txt.gz"
+  ]
+ },
+ {
+  "id": 17837983626,
+  "name": "recommender-holdout-51758704275",
+  "runId": 51758704275,
+  "createdAt": "2026-12-25T08:57:29Z",
+  "headSha": "95b124180c02074ada51105d38ae5d982b3b95d6",
+  "files": [
+   "17837983626__recommender-holdout-51758704275__cut.json.gz",
+   "17837983626__recommender-holdout-51758704275__holdout_manifest.json.gz"
+  ]
+ },
+ {
+  "id": 17835784863,
+  "name": "recommender-holdout-51756684581",
+  "runId": 51756684581,
+  "createdAt": "2026-12-25T08:41:35Z",
+  "headSha": "d2344ccd396b0765995ebb3ab778b15a717c4d9b",
+  "files": [
+   "17835784863__recommender-holdout-51756684581__cut.json.gz",
+   "17835784863__recommender-holdout-51756684581__holdout_manifest.json.gz"
+  ]
+ },
+ {
+  "id": 17832255522,
+  "name": "recommender-eval-shard-6",
+  "runId": 51695326124,
+  "createdAt": "2026-12-25T06:56:15Z",
+  "headSha": "82c32ec1c0cf555d9eb7510227015bd46df469d1",
+  "files": [
+   "17832255522__recommender-eval-shard-6__eval_rec_6.json.gz",
+   "17832255522__recommender-eval-shard-6__eval_recommender_6.txt.gz"
+  ]
+ },
+ {
+  "id": 17831796790,
+  "name": "recommender-eval",
+  "runId": 51695326124,
+  "createdAt": "2026-12-25T06:56:59Z",
+  "headSha": "82c32ec1c0cf555d9eb7510227015bd46df469d1",
+  "files": [
+   "17831796790__recommender-eval__eval_rec_merged.json.gz",
+   "17831796790__recommender-eval__eval_recommender_merged.txt.gz"
+  ]
+ },
+ {
+  "id": 17830517035,
+  "name": "recommender-eval-shard-7",
+  "runId": 51695326124,
+  "createdAt": "2026-12-25T06:27:32Z",
+  "headSha": "82c32ec1c0cf555d9eb7510227015bd46df469d1",
+  "files": [
+   "17830517035__recommender-eval-shard-7__eval_rec_7.json.gz",
+   "17830517035__recommender-eval-shard-7__eval_recommender_7.txt.gz"
+  ]
+ },
+ {
+  "id": 17830137376,
+  "name": "recommender-eval-shard-9",
+  "runId": 51695326124,
+  "createdAt": "2026-12-25T06:17:27Z",
+  "headSha": "82c32ec1c0cf555d9eb7510227015bd46df469d1",
+  "files": [
+   "17830137376__recommender-eval-shard-9__eval_rec_9.json.gz",
+   "17830137376__recommender-eval-shard-9__eval_recommender_9.txt.gz"
+  ]
+ },
+ {
+  "id": 17829468784,
+  "name": "recommender-eval-shard-5",
+  "runId": 51695326124,
+  "createdAt": "2026-12-25T06:10:55Z",
+  "headSha": "82c32ec1c0cf555d9eb7510227015bd46df469d1",
+  "files": [
+   "17829468784__recommender-eval-shard-5__eval_rec_5.json.gz",
+   "17829468784__recommender-eval-shard-5__eval_recommender_5.txt.gz"
+  ]
+ },
+ {
+  "id": 17829408979,
+  "name": "recommender-eval-shard-3",
+  "runId": 51695326124,
+  "createdAt": "2026-12-25T06:10:45Z",
+  "headSha": "82c32ec1c0cf555d9eb7510227015bd46df469d1",
+  "files": [
+   "17829408979__recommender-eval-shard-3__eval_rec_3.json.gz",
+   "17829408979__recommender-eval-shard-3__eval_recommender_3.txt.gz"
+  ]
+ },
+ {
+  "id": 17829107870,
+  "name": "recommender-eval-shard-8",
+  "runId": 51695326124,
+  "createdAt": "2026-12-25T06:13:22Z",
+  "headSha": "82c32ec1c0cf555d9eb7510227015bd46df469d1",
+  "files": [
+   "17829107870__recommender-eval-shard-8__eval_rec_8.json.gz",
+   "17829107870__recommender-eval-shard-8__eval_recommender_8.txt.gz"
+  ]
+ },
+ {
+  "id": 17828744840,
+  "name": "recommender-eval-shard-10",
+  "runId": 51695326124,
+  "createdAt": "2026-12-25T06:14:57Z",
+  "headSha": "82c32ec1c0cf555d9eb7510227015bd46df469d1",
+  "files": [
+   "17828744840__recommender-eval-shard-10__eval_rec_10.json.gz",
+   "17828744840__recommender-eval-shard-10__eval_recommender_10.txt.gz"
+  ]
+ },
+ {
+  "id": 17827713305,
+  "name": "recommender-eval-shard-2",
+  "runId": 51695326124,
+  "createdAt": "2026-12-25T05:39:48Z",
+  "headSha": "82c32ec1c0cf555d9eb7510227015bd46df469d1",
+  "files": [
+   "17827713305__recommender-eval-shard-2__eval_rec_2.json.gz",
+   "17827713305__recommender-eval-shard-2__eval_recommender_2.txt.gz"
+  ]
+ },
+ {
+  "id": 17827470358,
+  "name": "recommender-eval-shard-3",
+  "runId": 51699620933,
+  "createdAt": "2026-12-25T05:16:04Z",
+  "headSha": "625413cc8ffe19b42f77e8075d0a54801c6de6fd",
+  "files": [
+   "17827470358__recommender-eval-shard-3__eval_rec_3.json.gz",
+   "17827470358__recommender-eval-shard-3__eval_recommender_3.txt.gz"
+  ]
+ },
+ {
+  "id": 17827170891,
+  "name": "recommender-eval",
+  "runId": 51699620933,
+  "createdAt": "2026-12-25T05:16:39Z",
+  "headSha": "625413cc8ffe19b42f77e8075d0a54801c6de6fd",
+  "files": [
+   "17827170891__recommender-eval__eval_rec_merged.json.gz",
+   "17827170891__recommender-eval__eval_recommender_merged.txt.gz"
+  ]
+ },
+ {
+  "id": 17826718720,
+  "name": "recommender-eval-shard-11",
+  "runId": 51695326124,
+  "createdAt": "2026-12-25T05:16:52Z",
+  "headSha": "82c32ec1c0cf555d9eb7510227015bd46df469d1",
+  "files": [
+   "17826718720__recommender-eval-shard-11__eval_rec_11.json.gz",
+   "17826718720__recommender-eval-shard-11__eval_recommender_11.txt.gz"
+  ]
+ },
+ {
+  "id": 17826604617,
+  "name": "recommender-eval-shard-4",
+  "runId": 51695326124,
+  "createdAt": "2026-12-25T05:30:00Z",
+  "headSha": "82c32ec1c0cf555d9eb7510227015bd46df469d1",
+  "files": [
+   "17826604617__recommender-eval-shard-4__eval_rec_4.json.gz",
+   "17826604617__recommender-eval-shard-4__eval_recommender_4.txt.gz"
+  ]
+ },
+ {
+  "id": 17826485966,
+  "name": "recommender-eval-shard-4",
+  "runId": 51699620933,
+  "createdAt": "2026-12-25T05:00:01Z",
+  "headSha": "625413cc8ffe19b42f77e8075d0a54801c6de6fd",
+  "files": [
+   "17826485966__recommender-eval-shard-4__eval_rec_4.json.gz",
+   "17826485966__recommender-eval-shard-4__eval_recommender_4.txt.gz"
+  ]
+ },
+ {
+  "id": 17826423369,
+  "name": "recommender-eval-shard-11",
+  "runId": 51699620933,
+  "createdAt": "2026-12-25T05:13:14Z",
+  "headSha": "625413cc8ffe19b42f77e8075d0a54801c6de6fd",
+  "files": [
+   "17826423369__recommender-eval-shard-11__eval_rec_11.json.gz",
+   "17826423369__recommender-eval-shard-11__eval_recommender_11.txt.gz"
+  ]
+ },
+ {
+  "id": 17826015328,
+  "name": "recommender-eval-shard-8",
+  "runId": 51699620933,
+  "createdAt": "2026-12-25T04:49:14Z",
+  "headSha": "625413cc8ffe19b42f77e8075d0a54801c6de6fd",
+  "files": [
+   "17826015328__recommender-eval-shard-8__eval_rec_8.json.gz",
+   "17826015328__recommender-eval-shard-8__eval_recommender_8.txt.gz"
+  ]
+ },
+ {
+  "id": 17825715708,
+  "name": "recommender-eval-shard-10",
+  "runId": 51699620933,
+  "createdAt": "2026-12-25T04:44:04Z",
+  "headSha": "625413cc8ffe19b42f77e8075d0a54801c6de6fd",
+  "files": [
+   "17825715708__recommender-eval-shard-10__eval_rec_10.json.gz",
+   "17825715708__recommender-eval-shard-10__eval_recommender_10.txt.gz"
+  ]
+ },
+ {
+  "id": 17825393828,
+  "name": "recommender-eval-shard-1",
+  "runId": 51695326124,
+  "createdAt": "2026-12-25T04:55:58Z",
+  "headSha": "82c32ec1c0cf555d9eb7510227015bd46df469d1",
+  "files": [
+   "17825393828__recommender-eval-shard-1__eval_rec_1.json.gz",
+   "17825393828__recommender-eval-shard-1__eval_recommender_1.txt.gz"
+  ]
+ },
+ {
+  "id": 17825318086,
+  "name": "recommender-eval-shard-0",
+  "runId": 51699620933,
+  "createdAt": "2026-12-25T04:45:18Z",
+  "headSha": "625413cc8ffe19b42f77e8075d0a54801c6de6fd",
+  "files": [
+   "17825318086__recommender-eval-shard-0__eval_rec_0.json.gz",
+   "17825318086__recommender-eval-shard-0__eval_recommender_0.txt.gz"
+  ]
+ },
+ {
+  "id": 17825301714,
+  "name": "recommender-eval-shard-1",
+  "runId": 51699620933,
+  "createdAt": "2026-12-25T04:42:53Z",
+  "headSha": "625413cc8ffe19b42f77e8075d0a54801c6de6fd",
+  "files": [
+   "17825301714__recommender-eval-shard-1__eval_rec_1.json.gz",
+   "17825301714__recommender-eval-shard-1__eval_recommender_1.txt.gz"
+  ]
+ },
+ {
+  "id": 17824775214,
+  "name": "recommender-eval-shard-0",
+  "runId": 51695326124,
+  "createdAt": "2026-12-25T04:20:14Z",
+  "headSha": "82c32ec1c0cf555d9eb7510227015bd46df469d1",
+  "files": [
+   "17824775214__recommender-eval-shard-0__eval_rec_0.json.gz",
+   "17824775214__recommender-eval-shard-0__eval_recommender_0.txt.gz"
+  ]
+ },
+ {
+  "id": 17824718011,
+  "name": "recommender-eval",
+  "runId": 51694422238,
+  "createdAt": "2026-12-25T04:29:24Z",
+  "headSha": "248f0572f710d8457418516126488a3db0c0b3e3",
+  "files": [
+   "17824718011__recommender-eval__eval_rec_merged.json.gz",
+   "17824718011__recommender-eval__eval_recommender_merged.txt.gz"
+  ]
+ },
+ {
+  "id": 17824550644,
+  "name": "recommender-eval-shard-7",
+  "runId": 51699620933,
+  "createdAt": "2026-12-25T04:20:28Z",
+  "headSha": "625413cc8ffe19b42f77e8075d0a54801c6de6fd",
+  "files": [
+   "17824550644__recommender-eval-shard-7__eval_rec_7.json.gz",
+   "17824550644__recommender-eval-shard-7__eval_recommender_7.txt.gz"
+  ]
+ },
+ {
+  "id": 17824526167,
+  "name": "recommender-eval-shard-6",
+  "runId": 51694422238,
+  "createdAt": "2026-12-25T04:17:49Z",
+  "headSha": "248f0572f710d8457418516126488a3db0c0b3e3",
+  "files": [
+   "17824526167__recommender-eval-shard-6__eval_rec_6.json.gz",
+   "17824526167__recommender-eval-shard-6__eval_recommender_6.txt.gz"
+  ]
+ },
+ {
+  "id": 17824432128,
+  "name": "recommender-eval-shard-6",
+  "runId": 51699620933,
+  "createdAt": "2026-12-25T04:19:49Z",
+  "headSha": "625413cc8ffe19b42f77e8075d0a54801c6de6fd",
+  "files": [
+   "17824432128__recommender-eval-shard-6__eval_rec_6.json.gz",
+   "17824432128__recommender-eval-shard-6__eval_recommender_6.txt.gz"
+  ]
+ },
+ {
+  "id": 17824337345,
+  "name": "recommender-eval",
+  "runId": 51692687533,
+  "createdAt": "2026-12-25T04:28:47Z",
+  "headSha": "2f321a54c44e623338d0b0d24e4677595a2a1f04",
+  "files": [
+   "17824337345__recommender-eval__eval_rec_merged.json.gz",
+   "17824337345__recommender-eval__eval_recommender_merged.txt.gz"
+  ]
+ },
+ {
+  "id": 17824199711,
+  "name": "recommender-eval-shard-5",
+  "runId": 51699620933,
+  "createdAt": "2026-12-25T04:42:19Z",
+  "headSha": "625413cc8ffe19b42f77e8075d0a54801c6de6fd",
+  "files": [
+   "17824199711__recommender-eval-shard-5__eval_rec_5.json.gz",
+   "17824199711__recommender-eval-shard-5__eval_recommender_5.txt.gz"
+  ]
+ },
+ {
+  "id": 17824115574,
+  "name": "recommender-eval-shard-2",
+  "runId": 51699620933,
+  "createdAt": "2026-12-25T04:10:03Z",
+  "headSha": "625413cc8ffe19b42f77e8075d0a54801c6de6fd",
+  "files": [
+   "17824115574__recommender-eval-shard-2__eval_rec_2.json.gz",
+   "17824115574__recommender-eval-shard-2__eval_recommender_2.txt.gz"
+  ]
+ },
+ {
+  "id": 17824050190,
+  "name": "recommender-eval-shard-9",
+  "runId": 51699620933,
+  "createdAt": "2026-12-25T04:06:24Z",
+  "headSha": "625413cc8ffe19b42f77e8075d0a54801c6de6fd",
+  "files": [
+   "17824050190__recommender-eval-shard-9__eval_rec_9.json.gz",
+   "17824050190__recommender-eval-shard-9__eval_recommender_9.txt.gz"
+  ]
+ },
+ {
+  "id": 17824049105,
+  "name": "recommender-eval-shard-7",
+  "runId": 51694422238,
+  "createdAt": "2026-12-25T04:28:08Z",
+  "headSha": "248f0572f710d8457418516126488a3db0c0b3e3",
+  "files": [
+   "17824049105__recommender-eval-shard-7__eval_rec_7.json.gz",
+   "17824049105__recommender-eval-shard-7__eval_recommender_7.txt.gz"
+  ]
+ },
+ {
+  "id": 17823847734,
+  "name": "recommender-eval-shard-0",
+  "runId": 51694422238,
+  "createdAt": "2026-12-25T04:13:59Z",
+  "headSha": "248f0572f710d8457418516126488a3db0c0b3e3",
+  "files": [
+   "17823847734__recommender-eval-shard-0__eval_rec_0.json.gz",
+   "17823847734__recommender-eval-shard-0__eval_recommender_0.txt.gz"
+  ]
+ },
+ {
+  "id": 17823530947,
+  "name": "recommender-eval-shard-9",
+  "runId": 51694422238,
+  "createdAt": "2026-12-25T03:58:44Z",
+  "headSha": "248f0572f710d8457418516126488a3db0c0b3e3",
+  "files": [
+   "17823530947__recommender-eval-shard-9__eval_rec_9.json.gz",
+   "17823530947__recommender-eval-shard-9__eval_recommender_9.txt.gz"
+  ]
+ },
+ {
+  "id": 17821002061,
+  "name": "recommender-eval-shard-2",
+  "runId": 51694422238,
+  "createdAt": "2026-12-25T03:12:40Z",
+  "headSha": "248f0572f710d8457418516126488a3db0c0b3e3",
+  "files": [
+   "17821002061__recommender-eval-shard-2__eval_rec_2.json.gz",
+   "17821002061__recommender-eval-shard-2__eval_recommender_2.txt.gz"
+  ]
+ },
+ {
+  "id": 17820201076,
+  "name": "recommender-eval-shard-1",
+  "runId": 51692687533,
+  "createdAt": "2026-12-25T02:52:01Z",
+  "headSha": "2f321a54c44e623338d0b0d24e4677595a2a1f04",
+  "files": [
+   "17820201076__recommender-eval-shard-1__eval_rec_1.json.gz",
+   "17820201076__recommender-eval-shard-1__eval_recommender_1.txt.gz"
+  ]
+ },
+ {
+  "id": 17819682506,
+  "name": "recommender-eval-shard-1",
+  "runId": 51694422238,
+  "createdAt": "2026-12-25T02:59:05Z",
+  "headSha": "248f0572f710d8457418516126488a3db0c0b3e3",
+  "files": [
+   "17819682506__recommender-eval-shard-1__eval_rec_1.json.gz",
+   "17819682506__recommender-eval-shard-1__eval_recommender_1.txt.gz"
+  ]
+ },
+ {
+  "id": 17819448312,
+  "name": "recommender-eval-shard-0",
+  "runId": 51692687533,
+  "createdAt": "2026-12-25T02:48:31Z",
+  "headSha": "2f321a54c44e623338d0b0d24e4677595a2a1f04",
+  "files": [
+   "17819448312__recommender-eval-shard-0__eval_rec_0.json.gz",
+   "17819448312__recommender-eval-shard-0__eval_recommender_0.txt.gz"
+  ]
+ },
+ {
+  "id": 17818882393,
+  "name": "recommender-eval-shard-8",
+  "runId": 51694422238,
+  "createdAt": "2026-12-25T02:41:02Z",
+  "headSha": "248f0572f710d8457418516126488a3db0c0b3e3",
+  "files": [
+   "17818882393__recommender-eval-shard-8__eval_rec_8.json.gz",
+   "17818882393__recommender-eval-shard-8__eval_recommender_8.txt.gz"
+  ]
+ },
+ {
+  "id": 17818513949,
+  "name": "recommender-eval-shard-8",
+  "runId": 51692687533,
+  "createdAt": "2026-12-25T02:44:59Z",
+  "headSha": "2f321a54c44e623338d0b0d24e4677595a2a1f04",
+  "files": [
+   "17818513949__recommender-eval-shard-8__eval_rec_8.json.gz",
+   "17818513949__recommender-eval-shard-8__eval_recommender_8.txt.gz"
+  ]
+ },
+ {
+  "id": 17818483605,
+  "name": "recommender-eval-shard-4",
+  "runId": 51694422238,
+  "createdAt": "2026-12-25T02:41:45Z",
+  "headSha": "248f0572f710d8457418516126488a3db0c0b3e3",
+  "files": [
+   "17818483605__recommender-eval-shard-4__eval_rec_4.json.gz",
+   "17818483605__recommender-eval-shard-4__eval_recommender_4.txt.gz"
+  ]
+ },
+ {
+  "id": 17818110079,
+  "name": "recommender-eval-shard-4",
+  "runId": 51692687533,
+  "createdAt": "2026-12-25T02:09:07Z",
+  "headSha": "2f321a54c44e623338d0b0d24e4677595a2a1f04",
+  "files": [
+   "17818110079__recommender-eval-shard-4__eval_rec_4.json.gz",
+   "17818110079__recommender-eval-shard-4__eval_recommender_4.txt.gz"
+  ]
+ },
+ {
+  "id": 17817943581,
+  "name": "recommender-eval-shard-5",
+  "runId": 51694422238,
+  "createdAt": "2026-12-25T02:31:05Z",
+  "headSha": "248f0572f710d8457418516126488a3db0c0b3e3",
+  "files": [
+   "17817943581__recommender-eval-shard-5__eval_rec_5.json.gz",
+   "17817943581__recommender-eval-shard-5__eval_recommender_5.txt.gz"
+  ]
+ },
+ {
+  "id": 17817817116,
+  "name": "recommender-eval-shard-9",
+  "runId": 51692687533,
+  "createdAt": "2026-12-25T02:20:40Z",
+  "headSha": "2f321a54c44e623338d0b0d24e4677595a2a1f04",
+  "files": [
+   "17817817116__recommender-eval-shard-9__eval_rec_9.json.gz",
+   "17817817116__recommender-eval-shard-9__eval_recommender_9.txt.gz"
+  ]
+ },
+ {
+  "id": 17817766755,
+  "name": "recommender-eval-shard-6",
+  "runId": 51692687533,
+  "createdAt": "2026-12-25T02:09:34Z",
+  "headSha": "2f321a54c44e623338d0b0d24e4677595a2a1f04",
+  "files": [
+   "17817766755__recommender-eval-shard-6__eval_rec_6.json.gz",
+   "17817766755__recommender-eval-shard-6__eval_recommender_6.txt.gz"
+  ]
+ },
+ {
+  "id": 17817717270,
+  "name": "recommender-eval-shard-3",
+  "runId": 51692687533,
+  "createdAt": "2026-12-25T02:10:29Z",
+  "headSha": "2f321a54c44e623338d0b0d24e4677595a2a1f04",
+  "files": [
+   "17817717270__recommender-eval-shard-3__eval_rec_3.json.gz",
+   "17817717270__recommender-eval-shard-3__eval_recommender_3.txt.gz"
+  ]
+ },
+ {
+  "id": 17817677033,
+  "name": "recommender-eval-shard-2",
+  "runId": 51692687533,
+  "createdAt": "2026-12-25T02:14:55Z",
+  "headSha": "2f321a54c44e623338d0b0d24e4677595a2a1f04",
+  "files": [
+   "17817677033__recommender-eval-shard-2__eval_rec_2.json.gz",
+   "17817677033__recommender-eval-shard-2__eval_recommender_2.txt.gz"
+  ]
+ },
+ {
+  "id": 17817528249,
+  "name": "recommender-holdout-51699620933",
+  "runId": 51699620933,
+  "createdAt": "2026-12-25T02:11:36Z",
+  "headSha": "625413cc8ffe19b42f77e8075d0a54801c6de6fd",
+  "files": [
+   "17817528249__recommender-holdout-51699620933__cut.json.gz",
+   "17817528249__recommender-holdout-51699620933__holdout_manifest.json.gz"
+  ]
+ },
+ {
+  "id": 17817417637,
+  "name": "recommender-eval-shard-10",
+  "runId": 51692687533,
+  "createdAt": "2026-12-25T02:07:12Z",
+  "headSha": "2f321a54c44e623338d0b0d24e4677595a2a1f04",
+  "files": [
+   "17817417637__recommender-eval-shard-10__eval_rec_10.json.gz",
+   "17817417637__recommender-eval-shard-10__eval_recommender_10.txt.gz"
+  ]
+ },
+ {
+  "id": 17817050092,
+  "name": "recommender-eval-shard-11",
+  "runId": 51692687533,
+  "createdAt": "2026-12-25T01:50:19Z",
+  "headSha": "2f321a54c44e623338d0b0d24e4677595a2a1f04",
+  "files": [
+   "17817050092__recommender-eval-shard-11__eval_rec_11.json.gz",
+   "17817050092__recommender-eval-shard-11__eval_recommender_11.txt.gz"
+  ]
+ },
+ {
+  "id": 17816834818,
+  "name": "recommender-eval-shard-7",
+  "runId": 51692687533,
+  "createdAt": "2026-12-25T02:21:32Z",
+  "headSha": "2f321a54c44e623338d0b0d24e4677595a2a1f04",
+  "files": [
+   "17816834818__recommender-eval-shard-7__eval_rec_7.json.gz",
+   "17816834818__recommender-eval-shard-7__eval_recommender_7.txt.gz"
+  ]
+ },
+ {
+  "id": 17816723761,
+  "name": "recommender-holdout-51695326124",
+  "runId": 51695326124,
+  "createdAt": "2026-12-25T02:11:41Z",
+  "headSha": "82c32ec1c0cf555d9eb7510227015bd46df469d1",
+  "files": [
+   "17816723761__recommender-holdout-51695326124__cut.json.gz",
+   "17816723761__recommender-holdout-51695326124__holdout_manifest.json.gz"
+  ]
+ },
+ {
+  "id": 17816565929,
+  "name": "recommender-eval-shard-5",
+  "runId": 51692687533,
+  "createdAt": "2026-12-25T01:45:52Z",
+  "headSha": "2f321a54c44e623338d0b0d24e4677595a2a1f04",
+  "files": [
+   "17816565929__recommender-eval-shard-5__eval_rec_5.json.gz",
+   "17816565929__recommender-eval-shard-5__eval_recommender_5.txt.gz"
+  ]
+ },
+ {
+  "id": 17816188371,
+  "name": "recommender-eval-shard-10",
+  "runId": 51694422238,
+  "createdAt": "2026-12-25T02:01:27Z",
+  "headSha": "248f0572f710d8457418516126488a3db0c0b3e3",
+  "files": [
+   "17816188371__recommender-eval-shard-10__eval_rec_10.json.gz",
+   "17816188371__recommender-eval-shard-10__eval_recommender_10.txt.gz"
+  ]
+ },
+ {
+  "id": 17816099560,
+  "name": "recommender-eval-shard-3",
+  "runId": 51694422238,
+  "createdAt": "2026-12-25T02:02:57Z",
+  "headSha": "248f0572f710d8457418516126488a3db0c0b3e3",
+  "files": [
+   "17816099560__recommender-eval-shard-3__eval_rec_3.json.gz",
+   "17816099560__recommender-eval-shard-3__eval_recommender_3.txt.gz"
+  ]
+ },
+ {
+  "id": 17816083632,
+  "name": "recommender-eval-shard-11",
+  "runId": 51694422238,
+  "createdAt": "2026-12-25T02:00:37Z",
+  "headSha": "248f0572f710d8457418516126488a3db0c0b3e3",
+  "files": [
+   "17816083632__recommender-eval-shard-11__eval_rec_11.json.gz",
+   "17816083632__recommender-eval-shard-11__eval_recommender_11.txt.gz"
+  ]
+ },
+ {
+  "id": 17812496311,
+  "name": "recommender-holdout-51694422238",
+  "runId": 51694422238,
+  "createdAt": "2026-12-25T00:33:43Z",
+  "headSha": "248f0572f710d8457418516126488a3db0c0b3e3",
+  "files": [
+   "17812496311__recommender-holdout-51694422238__cut.json.gz",
+   "17812496311__recommender-holdout-51694422238__holdout_manifest.json.gz"
+  ]
+ },
+ {
+  "id": 17811482497,
+  "name": "recommender-holdout-51692687533",
+  "runId": 51692687533,
+  "createdAt": "2026-12-25T00:19:31Z",
+  "headSha": "2f321a54c44e623338d0b0d24e4677595a2a1f04",
+  "files": [
+   "17811482497__recommender-holdout-51692687533__cut.json.gz",
+   "17811482497__recommender-holdout-51692687533__holdout_manifest.json.gz"
+  ]
+ },
+ {
+  "id": 17803799280,
+  "name": "recommender-eval-shard-0",
+  "runId": 51647923173,
+  "createdAt": "2026-12-24T21:57:01Z",
+  "headSha": "5768d5cc72a9d79f9a1499b6548703295787bb2f",
+  "files": [
+   "17803799280__recommender-eval-shard-0__eval_rec_0.json.gz",
+   "17803799280__recommender-eval-shard-0__eval_recommender_0.txt.gz"
+  ]
+ },
+ {
+  "id": 17803178743,
+  "name": "recommender-eval",
+  "runId": 51647923173,
+  "createdAt": "2026-12-24T21:57:43Z",
+  "headSha": "5768d5cc72a9d79f9a1499b6548703295787bb2f",
+  "files": [
+   "17803178743__recommender-eval__eval_rec_merged.json.gz",
+   "17803178743__recommender-eval__eval_recommender_merged.txt.gz"
+  ]
+ },
+ {
+  "id": 17802598070,
+  "name": "recommender-eval-shard-9",
+  "runId": 51647923173,
+  "createdAt": "2026-12-24T21:31:04Z",
+  "headSha": "5768d5cc72a9d79f9a1499b6548703295787bb2f",
+  "files": [
+   "17802598070__recommender-eval-shard-9__eval_rec_9.json.gz",
+   "17802598070__recommender-eval-shard-9__eval_recommender_9.txt.gz"
+  ]
+ },
+ {
+  "id": 17802497346,
+  "name": "recommender-eval-shard-8",
+  "runId": 51647923173,
+  "createdAt": "2026-12-24T21:26:16Z",
+  "headSha": "5768d5cc72a9d79f9a1499b6548703295787bb2f",
+  "files": [
+   "17802497346__recommender-eval-shard-8__eval_rec_8.json.gz",
+   "17802497346__recommender-eval-shard-8__eval_recommender_8.txt.gz"
+  ]
+ },
+ {
+  "id": 17801844153,
+  "name": "recommender-eval-shard-5",
+  "runId": 51647923173,
+  "createdAt": "2026-12-24T21:34:42Z",
+  "headSha": "5768d5cc72a9d79f9a1499b6548703295787bb2f",
+  "files": [
+   "17801844153__recommender-eval-shard-5__eval_rec_5.json.gz",
+   "17801844153__recommender-eval-shard-5__eval_recommender_5.txt.gz"
+  ]
+ },
+ {
+  "id": 17801641023,
+  "name": "recommender-eval-shard-10",
+  "runId": 51647923173,
+  "createdAt": "2026-12-24T21:10:27Z",
+  "headSha": "5768d5cc72a9d79f9a1499b6548703295787bb2f",
+  "files": [
+   "17801641023__recommender-eval-shard-10__eval_rec_10.json.gz",
+   "17801641023__recommender-eval-shard-10__eval_recommender_10.txt.gz"
+  ]
+ },
+ {
+  "id": 17801630182,
+  "name": "recommender-eval-shard-4",
+  "runId": 51647923173,
+  "createdAt": "2026-12-24T20:59:36Z",
+  "headSha": "5768d5cc72a9d79f9a1499b6548703295787bb2f",
+  "files": [
+   "17801630182__recommender-eval-shard-4__eval_rec_4.json.gz",
+   "17801630182__recommender-eval-shard-4__eval_recommender_4.txt.gz"
+  ]
+ },
+ {
+  "id": 17801556132,
+  "name": "recommender-eval-shard-11",
+  "runId": 51647923173,
+  "createdAt": "2026-12-24T21:07:13Z",
+  "headSha": "5768d5cc72a9d79f9a1499b6548703295787bb2f",
+  "files": [
+   "17801556132__recommender-eval-shard-11__eval_rec_11.json.gz",
+   "17801556132__recommender-eval-shard-11__eval_recommender_11.txt.gz"
+  ]
+ },
+ {
+  "id": 17801267951,
+  "name": "recommender-eval-shard-7",
+  "runId": 51647923173,
+  "createdAt": "2026-12-24T21:21:25Z",
+  "headSha": "5768d5cc72a9d79f9a1499b6548703295787bb2f",
+  "files": [
+   "17801267951__recommender-eval-shard-7__eval_rec_7.json.gz",
+   "17801267951__recommender-eval-shard-7__eval_recommender_7.txt.gz"
+  ]
+ },
+ {
+  "id": 17801216639,
+  "name": "recommender-eval-shard-2",
+  "runId": 51647923173,
+  "createdAt": "2026-12-24T21:00:01Z",
+  "headSha": "5768d5cc72a9d79f9a1499b6548703295787bb2f",
+  "files": [
+   "17801216639__recommender-eval-shard-2__eval_rec_2.json.gz",
+   "17801216639__recommender-eval-shard-2__eval_recommender_2.txt.gz"
+  ]
+ },
+ {
+  "id": 17800720751,
+  "name": "recommender-eval-shard-6",
+  "runId": 51647923173,
+  "createdAt": "2026-12-24T20:51:21Z",
+  "headSha": "5768d5cc72a9d79f9a1499b6548703295787bb2f",
+  "files": [
+   "17800720751__recommender-eval-shard-6__eval_rec_6.json.gz",
+   "17800720751__recommender-eval-shard-6__eval_recommender_6.txt.gz"
+  ]
+ },
+ {
+  "id": 17799770959,
+  "name": "recommender-eval-shard-3",
+  "runId": 51647923173,
+  "createdAt": "2026-12-24T20:39:39Z",
+  "headSha": "5768d5cc72a9d79f9a1499b6548703295787bb2f",
+  "files": [
+   "17799770959__recommender-eval-shard-3__eval_rec_3.json.gz",
+   "17799770959__recommender-eval-shard-3__eval_recommender_3.txt.gz"
+  ]
+ },
+ {
+  "id": 17798153932,
+  "name": "recommender-eval-shard-1",
+  "runId": 51647923173,
+  "createdAt": "2026-12-24T20:35:43Z",
+  "headSha": "5768d5cc72a9d79f9a1499b6548703295787bb2f",
+  "files": [
+   "17798153932__recommender-eval-shard-1__eval_rec_1.json.gz",
+   "17798153932__recommender-eval-shard-1__eval_recommender_1.txt.gz"
+  ]
+ },
+ {
+  "id": 17793707068,
+  "name": "recommender-holdout-51647923173",
+  "runId": 51647923173,
+  "createdAt": "2026-12-24T18:57:12Z",
+  "headSha": "5768d5cc72a9d79f9a1499b6548703295787bb2f",
+  "files": [
+   "17793707068__recommender-holdout-51647923173__cut.json.gz",
+   "17793707068__recommender-holdout-51647923173__holdout_manifest.json.gz"
+  ]
+ },
+ {
+  "id": 17739332427,
+  "name": "recommender-eval-shard-5",
+  "runId": 51490565858,
+  "createdAt": "2026-12-24T05:03:30Z",
+  "headSha": "c28f7e85e2323db062f5b8504fea9f132c8fc171",
+  "files": [
+   "17739332427__recommender-eval-shard-5__eval_rec_5.json.gz",
+   "17739332427__recommender-eval-shard-5__eval_recommender_5.txt.gz"
+  ]
+ },
+ {
+  "id": 17738875843,
+  "name": "recommender-eval-shard-9",
+  "runId": 51490565858,
+  "createdAt": "2026-12-24T04:54:26Z",
+  "headSha": "c28f7e85e2323db062f5b8504fea9f132c8fc171",
+  "files": [
+   "17738875843__recommender-eval-shard-9__eval_rec_9.json.gz",
+   "17738875843__recommender-eval-shard-9__eval_recommender_9.txt.gz"
+  ]
+ },
+ {
+  "id": 17738147040,
+  "name": "recommender-eval-shard-6",
+  "runId": 51490565858,
+  "createdAt": "2026-12-24T04:53:43Z",
+  "headSha": "c28f7e85e2323db062f5b8504fea9f132c8fc171",
+  "files": [
+   "17738147040__recommender-eval-shard-6__eval_rec_6.json.gz",
+   "17738147040__recommender-eval-shard-6__eval_recommender_6.txt.gz"
+  ]
+ },
+ {
+  "id": 17737627314,
+  "name": "recommender-eval-shard-3",
+  "runId": 51490565858,
+  "createdAt": "2026-12-24T04:49:48Z",
+  "headSha": "c28f7e85e2323db062f5b8504fea9f132c8fc171",
+  "files": [
+   "17737627314__recommender-eval-shard-3__eval_rec_3.json.gz",
+   "17737627314__recommender-eval-shard-3__eval_recommender_3.txt.gz"
+  ]
+ },
+ {
+  "id": 17737564209,
+  "name": "recommender-eval",
+  "runId": 51490565858,
+  "createdAt": "2026-12-24T05:04:01Z",
+  "headSha": "c28f7e85e2323db062f5b8504fea9f132c8fc171",
+  "files": [
+   "17737564209__recommender-eval__eval_rec_merged.json.gz",
+   "17737564209__recommender-eval__eval_recommender_merged.txt.gz"
+  ]
+ },
+ {
+  "id": 17737478909,
+  "name": "recommender-eval-shard-7",
+  "runId": 51490565858,
+  "createdAt": "2026-12-24T04:47:57Z",
+  "headSha": "c28f7e85e2323db062f5b8504fea9f132c8fc171",
+  "files": [
+   "17737478909__recommender-eval-shard-7__eval_rec_7.json.gz",
+   "17737478909__recommender-eval-shard-7__eval_recommender_7.txt.gz"
+  ]
+ },
+ {
+  "id": 17737295363,
+  "name": "recommender-eval-shard-4",
+  "runId": 51490565858,
+  "createdAt": "2026-12-24T04:23:23Z",
+  "headSha": "c28f7e85e2323db062f5b8504fea9f132c8fc171",
+  "files": [
+   "17737295363__recommender-eval-shard-4__eval_rec_4.json.gz",
+   "17737295363__recommender-eval-shard-4__eval_recommender_4.txt.gz"
+  ]
+ },
+ {
+  "id": 17736952499,
+  "name": "recommender-eval-shard-10",
+  "runId": 51490565858,
+  "createdAt": "2026-12-24T04:24:24Z",
+  "headSha": "c28f7e85e2323db062f5b8504fea9f132c8fc171",
+  "files": [
+   "17736952499__recommender-eval-shard-10__eval_rec_10.json.gz",
+   "17736952499__recommender-eval-shard-10__eval_recommender_10.txt.gz"
+  ]
+ },
+ {
+  "id": 17736743334,
+  "name": "recommender-eval-shard-0",
+  "runId": 51490565858,
+  "createdAt": "2026-12-24T04:32:01Z",
+  "headSha": "c28f7e85e2323db062f5b8504fea9f132c8fc171",
+  "files": [
+   "17736743334__recommender-eval-shard-0__eval_rec_0.json.gz",
+   "17736743334__recommender-eval-shard-0__eval_recommender_0.txt.gz"
+  ]
+ },
+ {
+  "id": 17736699368,
+  "name": "recommender-eval-shard-2",
+  "runId": 51490565858,
+  "createdAt": "2026-12-24T04:52:43Z",
+  "headSha": "c28f7e85e2323db062f5b8504fea9f132c8fc171",
+  "files": [
+   "17736699368__recommender-eval-shard-2__eval_rec_2.json.gz",
+   "17736699368__recommender-eval-shard-2__eval_recommender_2.txt.gz"
+  ]
+ },
+ {
+  "id": 17735422781,
+  "name": "recommender-eval-shard-8",
+  "runId": 51490565858,
+  "createdAt": "2026-12-24T04:10:39Z",
+  "headSha": "c28f7e85e2323db062f5b8504fea9f132c8fc171",
+  "files": [
+   "17735422781__recommender-eval-shard-8__eval_rec_8.json.gz",
+   "17735422781__recommender-eval-shard-8__eval_recommender_8.txt.gz"
+  ]
+ },
+ {
+  "id": 17734442912,
+  "name": "recommender-eval-shard-11",
+  "runId": 51490565858,
+  "createdAt": "2026-12-24T04:01:01Z",
+  "headSha": "c28f7e85e2323db062f5b8504fea9f132c8fc171",
+  "files": [
+   "17734442912__recommender-eval-shard-11__eval_rec_11.json.gz",
+   "17734442912__recommender-eval-shard-11__eval_recommender_11.txt.gz"
+  ]
+ },
+ {
+  "id": 17732909460,
+  "name": "recommender-eval-shard-1",
+  "runId": 51490565858,
+  "createdAt": "2026-12-24T03:48:40Z",
+  "headSha": "c28f7e85e2323db062f5b8504fea9f132c8fc171",
+  "files": [
+   "17732909460__recommender-eval-shard-1__eval_rec_1.json.gz",
+   "17732909460__recommender-eval-shard-1__eval_recommender_1.txt.gz"
+  ]
+ },
+ {
+  "id": 17729582173,
+  "name": "recommender-holdout-51490565858",
+  "runId": 51490565858,
+  "createdAt": "2026-12-24T02:23:15Z",
+  "headSha": "c28f7e85e2323db062f5b8504fea9f132c8fc171",
+  "files": [
+   "17729582173__recommender-holdout-51490565858__cut.json.gz",
+   "17729582173__recommender-holdout-51490565858__holdout_manifest.json.gz"
+  ]
+ },
+ {
+  "id": 17682385176,
+  "name": "recommender-eval",
+  "runId": 51346093819,
+  "createdAt": "2026-12-23T16:07:43Z",
+  "headSha": "35244a31445c50576a3cb7d218764d0b4972beb4",
+  "files": [
+   "17682385176__recommender-eval__eval_rec_merged.json.gz",
+   "17682385176__recommender-eval__eval_recommender_merged.txt.gz"
+  ]
+ },
+ {
+  "id": 17680541540,
+  "name": "recommender-eval-shard-9",
+  "runId": 51346093819,
+  "createdAt": "2026-12-23T15:58:19Z",
+  "headSha": "35244a31445c50576a3cb7d218764d0b4972beb4",
+  "files": [
+   "17680541540__recommender-eval-shard-9__eval_rec_9.json.gz",
+   "17680541540__recommender-eval-shard-9__eval_recommender_9.txt.gz"
+  ]
+ },
+ {
+  "id": 17680438078,
+  "name": "recommender-eval-shard-0",
+  "runId": 51346093819,
+  "createdAt": "2026-12-23T15:56:41Z",
+  "headSha": "35244a31445c50576a3cb7d218764d0b4972beb4",
+  "files": [
+   "17680438078__recommender-eval-shard-0__eval_rec_0.json.gz",
+   "17680438078__recommender-eval-shard-0__eval_recommender_0.txt.gz"
+  ]
+ },
+ {
+  "id": 17680107914,
+  "name": "recommender-eval-shard-4",
+  "runId": 51346093819,
+  "createdAt": "2026-12-23T15:52:37Z",
+  "headSha": "35244a31445c50576a3cb7d218764d0b4972beb4",
+  "files": [
+   "17680107914__recommender-eval-shard-4__eval_rec_4.json.gz",
+   "17680107914__recommender-eval-shard-4__eval_recommender_4.txt.gz"
+  ]
+ },
+ {
+  "id": 17679704142,
+  "name": "recommender-eval-shard-7",
+  "runId": 51346093819,
+  "createdAt": "2026-12-23T16:07:10Z",
+  "headSha": "35244a31445c50576a3cb7d218764d0b4972beb4",
+  "files": [
+   "17679704142__recommender-eval-shard-7__eval_rec_7.json.gz",
+   "17679704142__recommender-eval-shard-7__eval_recommender_7.txt.gz"
+  ]
+ },
+ {
+  "id": 17679562899,
+  "name": "recommender-eval-shard-8",
+  "runId": 51346093819,
+  "createdAt": "2026-12-23T15:52:41Z",
+  "headSha": "35244a31445c50576a3cb7d218764d0b4972beb4",
+  "files": [
+   "17679562899__recommender-eval-shard-8__eval_rec_8.json.gz",
+   "17679562899__recommender-eval-shard-8__eval_recommender_8.txt.gz"
+  ]
+ },
+ {
+  "id": 17679160908,
+  "name": "recommender-eval-shard-1",
+  "runId": 51346093819,
+  "createdAt": "2026-12-23T15:39:32Z",
+  "headSha": "35244a31445c50576a3cb7d218764d0b4972beb4",
+  "files": [
+   "17679160908__recommender-eval-shard-1__eval_rec_1.json.gz",
+   "17679160908__recommender-eval-shard-1__eval_recommender_1.txt.gz"
+  ]
+ },
+ {
+  "id": 17678076240,
+  "name": "recommender-eval-shard-5",
+  "runId": 51346093819,
+  "createdAt": "2026-12-23T15:23:07Z",
+  "headSha": "35244a31445c50576a3cb7d218764d0b4972beb4",
+  "files": [
+   "17678076240__recommender-eval-shard-5__eval_rec_5.json.gz",
+   "17678076240__recommender-eval-shard-5__eval_recommender_5.txt.gz"
+  ]
+ },
+ {
+  "id": 17677635926,
+  "name": "recommender-eval-shard-6",
+  "runId": 51346093819,
+  "createdAt": "2026-12-23T15:20:59Z",
+  "headSha": "35244a31445c50576a3cb7d218764d0b4972beb4",
+  "files": [
+   "17677635926__recommender-eval-shard-6__eval_rec_6.json.gz",
+   "17677635926__recommender-eval-shard-6__eval_recommender_6.txt.gz"
+  ]
+ },
+ {
+  "id": 17677287193,
+  "name": "recommender-eval-shard-11",
+  "runId": 51346093819,
+  "createdAt": "2026-12-23T15:25:08Z",
+  "headSha": "35244a31445c50576a3cb7d218764d0b4972beb4",
+  "files": [
+   "17677287193__recommender-eval-shard-11__eval_rec_11.json.gz",
+   "17677287193__recommender-eval-shard-11__eval_recommender_11.txt.gz"
+  ]
+ },
+ {
+  "id": 17676889003,
+  "name": "recommender-eval-shard-3",
+  "runId": 51346093819,
+  "createdAt": "2026-12-23T15:35:25Z",
+  "headSha": "35244a31445c50576a3cb7d218764d0b4972beb4",
+  "files": [
+   "17676889003__recommender-eval-shard-3__eval_rec_3.json.gz",
+   "17676889003__recommender-eval-shard-3__eval_recommender_3.txt.gz"
+  ]
+ },
+ {
+  "id": 17676438272,
+  "name": "recommender-eval-shard-2",
+  "runId": 51346093819,
+  "createdAt": "2026-12-23T15:22:58Z",
+  "headSha": "35244a31445c50576a3cb7d218764d0b4972beb4",
+  "files": [
+   "17676438272__recommender-eval-shard-2__eval_rec_2.json.gz",
+   "17676438272__recommender-eval-shard-2__eval_recommender_2.txt.gz"
+  ]
+ },
+ {
+  "id": 17676147502,
+  "name": "recommender-eval-shard-10",
+  "runId": 51346093819,
+  "createdAt": "2026-12-23T15:15:46Z",
+  "headSha": "35244a31445c50576a3cb7d218764d0b4972beb4",
+  "files": [
+   "17676147502__recommender-eval-shard-10__eval_rec_10.json.gz",
+   "17676147502__recommender-eval-shard-10__eval_recommender_10.txt.gz"
+  ]
+ },
+ {
+  "id": 17648076681,
+  "name": "recommender-eval-shard-2",
+  "runId": 51271219915,
+  "createdAt": "2026-12-23T09:29:44Z",
+  "headSha": "ec88d7240b79f664c890cc3163b6987c10d9eac1",
+  "files": [
+   "17648076681__recommender-eval-shard-2__eval_recommender_2.txt.gz"
+  ]
+ },
+ {
+  "id": 17648012068,
+  "name": "recommender-eval-shard-3",
+  "runId": 51271219915,
+  "createdAt": "2026-12-23T09:29:56Z",
+  "headSha": "ec88d7240b79f664c890cc3163b6987c10d9eac1",
+  "files": [
+   "17648012068__recommender-eval-shard-3__eval_recommender_3.txt.gz"
+  ]
+ },
+ {
+  "id": 17647294268,
+  "name": "recommender-eval-shard-0",
+  "runId": 51271219915,
+  "createdAt": "2026-12-23T09:29:44Z",
+  "headSha": "ec88d7240b79f664c890cc3163b6987c10d9eac1",
+  "files": [
+   "17647294268__recommender-eval-shard-0__eval_recommender_0.txt.gz"
+  ]
+ },
+ {
+  "id": 17647029935,
+  "name": "recommender-eval-shard-1",
+  "runId": 51271219915,
+  "createdAt": "2026-12-23T09:29:43Z",
+  "headSha": "ec88d7240b79f664c890cc3163b6987c10d9eac1",
+  "files": [
+   "17647029935__recommender-eval-shard-1__eval_recommender_1.txt.gz"
+  ]
+ },
+ {
+  "id": 17535025386,
+  "name": "recommender-eval",
+  "runId": 51008428975,
+  "createdAt": "2026-12-22T10:02:50Z",
+  "headSha": "488afca0aecd96500243b85b38eb38ca82a565cd",
+  "files": [
+   "17535025386__recommender-eval__eval_rec.json.gz",
+   "17535025386__recommender-eval__eval_recommender.txt.gz"
+  ]
+ },
+ {
+  "id": 17522942213,
+  "name": "recommender-eval",
+  "runId": 50984246684,
+  "createdAt": "2026-12-22T07:37:48Z",
+  "headSha": "8c1c4ef894fe100c04620c8f20694bf4fcb497b9",
+  "files": [
+   "17522942213__recommender-eval__eval_rec.json.gz",
+   "17522942213__recommender-eval__eval_recommender.txt.gz"
+  ]
+ },
+ {
+  "id": 17513398497,
+  "name": "role-signal",
+  "runId": 50977409935,
+  "createdAt": "2026-12-22T05:23:03Z",
+  "headSha": "89fe1de43a1754f9f4b7d342b9fc2e9c857fa400",
+  "files": [
+   "17513398497__role-signal__role_signal.json.gz",
+   "17513398497__role-signal__role_signal.txt.gz"
+  ]
+ },
+ {
+  "id": 17512139845,
+  "name": "engine-research",
+  "runId": 50977413071,
+  "createdAt": "2026-12-22T05:06:51Z",
+  "headSha": "89fe1de43a1754f9f4b7d342b9fc2e9c857fa400",
+  "files": [
+   "17512139845__engine-research__engine-research.txt.gz"
+  ]
+ },
+ {
+  "id": 17496695512,
+  "name": "recommender-eval",
+  "runId": 50918995270,
+  "createdAt": "2026-12-22T00:35:50Z",
+  "headSha": "2f315601af09610e23b96bc1adfd69fb36b168c9",
+  "files": [
+   "17496695512__recommender-eval__eval_rec.json.gz",
+   "17496695512__recommender-eval__eval_recommender.txt.gz"
+  ]
+ },
+ {
+  "id": 17462447128,
+  "name": "recommender-eval",
+  "runId": 50848490044,
+  "createdAt": "2026-12-21T17:23:02Z",
+  "headSha": "385bf027177d6f550747f0dd7d29b9520c7f1874",
+  "files": [
+   "17462447128__recommender-eval__eval_rec.json.gz",
+   "17462447128__recommender-eval__eval_recommender.txt.gz"
+  ]
+ },
+ {
+  "id": 17429020760,
+  "name": "recommender-eval",
+  "runId": 50765159909,
+  "createdAt": "2026-12-21T10:27:21Z",
+  "headSha": "b88dc8e2eb355b56b37d82da3c64f404b00d3d94",
+  "files": [
+   "17429020760__recommender-eval__eval_rec.json.gz",
+   "17429020760__recommender-eval__eval_recommender.txt.gz"
+  ]
+ },
+ {
+  "id": 17421807050,
+  "name": "recommender-eval",
+  "runId": 50757889756,
+  "createdAt": "2026-12-21T08:49:16Z",
+  "headSha": "70d59114409df7b4834abcb51c1802038b47929b",
+  "files": [
+   "17421807050__recommender-eval__eval_rec.json.gz",
+   "17421807050__recommender-eval__eval_recommender.txt.gz"
+  ]
+ },
+ {
+  "id": 17398431831,
+  "name": "recommender-eval",
+  "runId": 50701909439,
+  "createdAt": "2026-12-21T01:11:12Z",
+  "headSha": "5c106498b13b5b3a86f51ce4906ab3c3538a3cf4",
+  "files": [
+   "17398431831__recommender-eval__eval_rec.json.gz",
+   "17398431831__recommender-eval__eval_recommender.txt.gz"
+  ]
+ },
+ {
+  "id": 17396392422,
+  "name": "engine-research",
+  "runId": 50701052322,
+  "createdAt": "2026-12-21T00:31:23Z",
+  "headSha": "4f50764bdfb05e67a00a7ce96d21f4d4bd2b0d32",
+  "files": [
+   "17396392422__engine-research__engine-research.txt.gz"
+  ]
+ },
+ {
+  "id": 17396227986,
+  "name": "recommender-eval",
+  "runId": 50700842424,
+  "createdAt": "2026-12-21T00:29:37Z",
+  "headSha": "19d14b7ef2a698a24086a988f37c65b308ae7742",
+  "files": [
+   "17396227986__recommender-eval__eval_rec.json.gz",
+   "17396227986__recommender-eval__eval_recommender.txt.gz"
+  ]
+ },
+ {
+  "id": 17381522018,
+  "name": "engine-compare-resultado",
+  "runId": 50664074723,
+  "createdAt": "2026-12-20T18:42:30Z",
+  "headSha": "3530d314557aa4f5dfb769177c67b3a446157efe",
+  "files": [
+   "17381522018__engine-compare-resultado__comparacion.txt.gz"
+  ]
+ },
+ {
+  "id": 17199991225,
+  "name": "engine-research",
+  "runId": 50235194805,
+  "createdAt": "2026-12-18T05:53:30Z",
+  "headSha": "ceaa59aceda1e639e27c9d41050830e29020db3c",
+  "files": [
+   "17199991225__engine-research__engine-research.txt.gz"
+  ]
+ },
+ {
+  "id": 17195557500,
+  "name": "engine-research",
+  "runId": 50227307314,
+  "createdAt": "2026-12-18T04:50:15Z",
+  "headSha": "0735a968f302c67bbc08b8136172f31380d5d5fc",
+  "files": [
+   "17195557500__engine-research__engine-research.txt.gz"
+  ]
+ },
+ {
+  "id": 17176840705,
+  "name": "engine-research",
+  "runId": 50183195829,
+  "createdAt": "2026-12-17T23:30:02Z",
+  "headSha": "85d75708320d09a6cfb3483b86f8d2190bfa4c6a",
+  "files": [
+   "17176840705__engine-research__engine-research.txt.gz"
+  ]
+ },
+ {
+  "id": 17088712780,
+  "name": "engine-research",
+  "runId": 49996281878,
+  "createdAt": "2026-12-17T06:59:16Z",
+  "headSha": "874c90eb379efe78b8a0b6001648a67115c8f1d1",
+  "files": [
+   "17088712780__engine-research__engine-research.txt.gz"
+  ]
+ },
+ {
+  "id": 17071907949,
+  "name": "engine-research",
+  "runId": 49955771712,
+  "createdAt": "2026-12-17T02:05:45Z",
+  "headSha": "0a468e03d3bc06393c68bd0b11effe24a5f16e33",
+  "files": [
+   "17071907949__engine-research__engine-research.txt.gz"
+  ]
+ },
+ {
+  "id": 17067567166,
+  "name": "engine-research",
+  "runId": 49947687932,
+  "createdAt": "2026-12-17T01:10:00Z",
+  "headSha": "5b5c819b190458e8be18e3e2dbbf8eed3b0a4a9e",
+  "files": [
+   "17067567166__engine-research__engine-research.txt.gz"
+  ]
+ },
+ {
+  "id": 17038647021,
+  "name": "engine-research",
+  "runId": 49880505467,
+  "createdAt": "2026-12-16T19:11:00Z",
+  "headSha": "ecf201b74efe039f1e0eedd09ee3fba2f2bc0b7e",
+  "files": [
+   "17038647021__engine-research__engine-research.txt.gz"
+  ]
+ }
+]
