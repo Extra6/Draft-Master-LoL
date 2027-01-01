@@ -1,0 +1,323 @@
+{
+ "note": "Evaluación temporal REAL (datos granulares de la rama research-data). Test de desarrollo = último parche; no es la cohorte sellada. Las partidas de un mismo jugador no son independientes: los IC por bootstrap de partidas son optimistas.",
+ "data": {
+  "matches": 112329,
+  "patches": {
+   "16.22": 5292,
+   "16.23": 39533,
+   "16.24": 67504
+  },
+  "train": 36898,
+  "dev": 7927,
+  "test": 67504,
+  "testPatch": "16.24"
+ },
+ "models": {
+  "M2_campeonRol": {
+   "chosenLambda": {
+    "main": 10000,
+    "lane": 0,
+    "syn": 0
+   },
+   "devSearch": [
+    {
+     "lam": {
+      "main": 10,
+      "lane": 0,
+      "syn": 0
+     },
+     "devLogloss": 0.69435
+    },
+    {
+     "lam": {
+      "main": 100,
+      "lane": 0,
+      "syn": 0
+     },
+     "devLogloss": 0.69421
+    },
+    {
+     "lam": {
+      "main": 1000,
+      "lane": 0,
+      "syn": 0
+     },
+     "devLogloss": 0.69309
+    },
+    {
+     "lam": {
+      "main": 10000,
+      "lane": 0,
+      "syn": 0
+     },
+     "devLogloss": 0.69062
+    }
+   ],
+   "features": 777,
+   "logloss": 0.68971,
+   "brier": 0.24829,
+   "accuracy": 0.53434,
+   "auc": 0.54296,
+   "ece": 0.0155,
+   "accuracyCI95": [
+    0.5307,
+    0.5382
+   ]
+  },
+  "M3_mas_cruces": {
+   "chosenLambda": {
+    "main": 100,
+    "lane": 10000000,
+    "syn": 0
+   },
+   "devSearch": [
+    {
+     "lam": {
+      "main": 100,
+      "lane": 1000,
+      "syn": 0
+     },
+     "devLogloss": 0.74457
+    },
+    {
+     "lam": {
+      "main": 100,
+      "lane": 10000,
+      "syn": 0
+     },
+     "devLogloss": 0.71701
+    },
+    {
+     "lam": {
+      "main": 100,
+      "lane": 100000,
+      "syn": 0
+     },
+     "devLogloss": 0.6956
+    },
+    {
+     "lam": {
+      "main": 100,
+      "lane": 1000000,
+      "syn": 0
+     },
+     "devLogloss": 0.69426
+    },
+    {
+     "lam": {
+      "main": 100,
+      "lane": 10000000,
+      "syn": 0
+     },
+     "devLogloss": 0.69422
+    }
+   ],
+   "features": 17973,
+   "logloss": 0.69199,
+   "brier": 0.24933,
+   "accuracy": 0.53526,
+   "auc": 0.54508,
+   "ece": 0.0271,
+   "accuracyCI95": [
+    0.5313,
+    0.5392
+   ],
+   "deltaLoglossVsM2": 0.00228,
+   "deltaLoglossVsM2CI95": [
+    0.001709,
+    0.002862
+   ]
+  },
+  "M4_mas_sinergias": {
+   "chosenLambda": {
+    "main": 100,
+    "lane": 1000000,
+    "syn": 1000000
+   },
+   "devSearch": [
+    {
+     "lam": {
+      "main": 100,
+      "lane": 10000,
+      "syn": 100000
+     },
+     "devLogloss": 0.71807
+    },
+    {
+     "lam": {
+      "main": 100,
+      "lane": 10000,
+      "syn": 1000000
+     },
+     "devLogloss": 0.71687
+    },
+    {
+     "lam": {
+      "main": 100,
+      "lane": 10000,
+      "syn": 10000000
+     },
+     "devLogloss": 0.71695
+    },
+    {
+     "lam": {
+      "main": 100,
+      "lane": 100000,
+      "syn": 100000
+     },
+     "devLogloss": 0.6974
+    },
+    {
+     "lam": {
+      "main": 100,
+      "lane": 100000,
+      "syn": 1000000
+     },
+     "devLogloss": 0.69552
+    },
+    {
+     "lam": {
+      "main": 100,
+      "lane": 100000,
+      "syn": 10000000
+     },
+     "devLogloss": 0.69556
+    },
+    {
+     "lam": {
+      "main": 100,
+      "lane": 1000000,
+      "syn": 100000
+     },
+     "devLogloss": 0.69617
+    },
+    {
+     "lam": {
+      "main": 100,
+      "lane": 1000000,
+      "syn": 1000000
+     },
+     "devLogloss": 0.69419
+    },
+    {
+     "lam": {
+      "main": 100,
+      "lane": 1000000,
+      "syn": 10000000
+     },
+     "devLogloss": 0.69422
+    }
+   ],
+   "features": 37583,
+   "logloss": 0.69212,
+   "brier": 0.24939,
+   "accuracy": 0.53563,
+   "auc": 0.54482,
+   "ece": 0.0273,
+   "accuracyCI95": [
+    0.5319,
+    0.5397
+   ],
+   "deltaLoglossVsM2": 0.002406,
+   "deltaLoglossVsM2CI95": [
+    0.001792,
+    0.003001
+   ]
+  },
+  "M5_sinergias_sin_cruces": {
+   "chosenLambda": {
+    "main": 100,
+    "lane": 0,
+    "syn": 1000000
+   },
+   "devSearch": [
+    {
+     "lam": {
+      "main": 100,
+      "lane": 0,
+      "syn": 10000
+     },
+     "devLogloss": 0.72383
+    },
+    {
+     "lam": {
+      "main": 100,
+      "lane": 0,
+      "syn": 100000
+     },
+     "devLogloss": 0.69612
+    },
+    {
+     "lam": {
+      "main": 100,
+      "lane": 0,
+      "syn": 1000000
+     },
+     "devLogloss": 0.69414
+    },
+    {
+     "lam": {
+      "main": 100,
+      "lane": 0,
+      "syn": 10000000
+     },
+     "devLogloss": 0.69417
+    }
+   ],
+   "features": 20387,
+   "logloss": 0.69208,
+   "brier": 0.24937,
+   "accuracy": 0.53526,
+   "auc": 0.5449,
+   "ece": 0.0275,
+   "accuracyCI95": [
+    0.5315,
+    0.5391
+   ],
+   "deltaLoglossVsM2": 0.002362,
+   "deltaLoglossVsM2CI95": [
+    0.001769,
+    0.002944
+   ]
+  },
+  "M0_constante": {
+   "logloss": 0.6921,
+   "brier": 0.24948,
+   "accuracy": 0.52302,
+   "auc": 0.49821,
+   "ece": 0.0025,
+   "accuracyCI95": [
+    0.5191,
+    0.5269
+   ],
+   "deltaLoglossVsM2": 0.002385,
+   "deltaLoglossVsM2CI95": [
+    0.001719,
+    0.003101
+   ]
+  },
+  "M1_wrCampeonRol": {
+   "logloss": 0.68962,
+   "brier": 0.24824,
+   "accuracy": 0.53536,
+   "auc": 0.54378,
+   "ece": 0.0124,
+   "accuracyCI95": [
+    0.5318,
+    0.5388
+   ],
+   "deltaLoglossVsM2": -0.000089,
+   "deltaLoglossVsM2CI95": [
+    -0.000629,
+    0.000486
+   ]
+  }
+ },
+ "dependence": {
+  "uniquePlayers": 56112,
+  "maxMatchesOnePlayer": 682,
+  "top1pctPlayersShareOfSlots": 0.129,
+  "playersWithMoreThanOneMatch": 40967
+ },
+ "blueSideWinRate": 0.478
+}
