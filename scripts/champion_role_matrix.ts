@@ -18,6 +18,15 @@ const meta = JSON.parse(fs.readFileSync('src/data/ladderMeta.json', 'utf8')).met
 const roleTotals: Record<string, number> = {};
 for (const r of rows) roleTotals[r.role] = (roleTotals[r.role] ?? 0) + r.games;
 const confidence = (w: number | null) => (w === null ? 'sin-datos' : w >= 0.7 ? 'alta' : w >= 0.35 ? 'media' : 'baja');
+import { getLadderBuild } from '../src/builds/ladderBuilds';
+/** Señales mecánicas OBSERVABLES (derivadas de datos, sin tabla manual): hechizos de invocador en las builds reales de ese rol. */
+const mech = (id: string, role: Role) => {
+  const b = getLadderBuild(id, role); if (!b) return { observedBuild: false, smiteShare: null as number | null, mechanical: 'NO_BUILD_EVIDENCE' };
+  const tot = b.spells.reduce((t, x) => t + x.n, 0); if (tot <= 0) return { observedBuild: true, smiteShare: null, mechanical: 'NO_SPELL_EVIDENCE' };
+  const sm = b.spells.filter((x) => x.ids.includes(11)).reduce((t, x) => t + x.n, 0) / tot;
+  const flag = role === 'JUNGLE' ? (sm < 0.5 ? 'JUNGLE_WITHOUT_SMITE_MOSTLY' : 'JUNGLE_WITH_SMITE') : sm >= 0.3 ? 'SMITE_OUTSIDE_JUNGLE' : 'LANE_SPELLS';
+  return { observedBuild: true, smiteShare: +sm.toFixed(3), mechanical: flag };
+};
 const out: Record<string, unknown>[] = [];
 for (const role of ROLES) {
   const ranked = rankRecommendations({ view: 'competitive', role, candidateIds: ids, evidence: ladderEvidenceSource, estimator: est });
@@ -27,6 +36,7 @@ for (const role of ROLES) {
       championId: it.championId, role, position: e.state === 'ESTIMATED' ? it.position : null, state: e.state,
       games: ev ? Math.round(ev.games * 10) / 10 : null, rawWinrate: ev && ev.games > 0 ? +(ev.wins / ev.games).toFixed(4) : null,
       estimate: e.mean === null ? null : +e.mean.toFixed(4), volumeBand: e.band, rolePickRate: ev ? +(ev.games / roleTotals[role] * 100).toFixed(3) : null,
+      ...mech(it.championId, role),
       ownShare: v?.ownShare == null ? null : +v.ownShare.toFixed(4), convention: v?.convention ?? 'UNKNOWN', structuralViability: v ? +v.structuralFactor.toFixed(2) : null,
       confidence: confidence(v?.dataWeight ?? null), dataWeight: v?.dataWeight == null ? null : +v.dataWeight.toFixed(3),
       penaltyCodes: (v?.penalties ?? []).map((p) => p.code).join('|'), priorShiftPp: v ? +v.priorShiftPp.toFixed(2) : null,

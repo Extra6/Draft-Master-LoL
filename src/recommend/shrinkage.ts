@@ -5,9 +5,10 @@
  * K = μ(1−μ)/τ²: cuántas partidas "vale" la prior. Un τ pequeño (los campeones no difieren tanto) → K grande →
  * las muestras chicas casi no se separan de la media del rol.
  *
- * Sesgo conocido (conservador): las partidas están ponderadas por recencia, por lo que el N ponderado sobrestima la
- * información → Q se infla → τ² se sobrestima → K sale MENOR (menos contracción) de lo que correspondería.
- * Limitaciones: sin Σw² ni conteos por parche no se puede corregir; no se valida fuera de muestra.
+ * Tamaño muestral: las partidas están ponderadas por recencia (w ≤ 1). Σw NO es el N efectivo: ESS=(Σw)²/Σw² ≥ Σw. Tratar Σw
+ * como N SOBREestima el ruido (pq/Σw > pq/ESS), por lo que τ² sale SUBestimado y K SOBREestimado (más contracción de la debida).
+ * Corrección (Fase 4): si la fila trae `effectiveGames` (Kish) se usa ese N en el método de momentos.
+ * Limitaciones: τ se asume homogénea dentro del rol; no se modela la dependencia entre partidas de un mismo jugador.
  */
 import type { Role } from '../types';
 import type { RoleEvidence } from './types';
@@ -43,13 +44,15 @@ export function estimateRoleShrinkage(rows: readonly RoleEvidence[], role: Role,
   const s = rows.filter((r) => r.role === role && Number.isFinite(r.games) && Number.isFinite(r.wins) && r.games >= cfg.minRowGames && r.wins >= 0 && r.wins <= r.games * (1 + 1e-9));
   const fallback: RoleShrinkage = { role, mu: 0.5, tau: 0, kappa: cfg.floor, rows: s.length, usedFloor: true };
   if (s.length < cfg.minRows) return fallback;
+  // Se trabaja en unidades de N EFECTIVO (Kish): x̄_i = wins/games con varianza p(1−p)/ESS_i.
+  const ess = (r: RoleEvidence) => Math.max(1e-9, Math.min(r.effectiveGames ?? r.games, r.games * 1.5));
   let N = 0; let W = 0; let N2 = 0;
-  for (const r of s) { N += r.games; W += r.wins; N2 += r.games * r.games; }
+  for (const r of s) { const e = ess(r); N += e; W += e * (r.wins / r.games); N2 += e * e; }
   if (N <= 0) return fallback;
   const mu = W / N;
   if (!(mu > 0 && mu < 1)) return fallback;
   let Q = 0;
-  for (const r of s) Q += r.games * (r.wins / r.games - mu) ** 2;
+  for (const r of s) Q += ess(r) * (r.wins / r.games - mu) ** 2;
   const denom = N - N2 / N;
   if (!(denom > 0)) return fallback;
   const tau2 = Math.max(0, (Q - (s.length - 1) * mu * (1 - mu)) / denom);

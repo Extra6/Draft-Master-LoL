@@ -45,7 +45,7 @@ export function createViabilityShrinkageEstimator(partial: Partial<ViabilityEsti
     id: 'eb-viability-shrinkage/v2',
     priorMean: 0.5,
     priorGames: cfg.shrinkage.floor,
-    limitations: ['kappa-estimated-by-moments-not-validated-oos', 'kit-delta-provisional', 'off-role-prior-fitted-on-3-patches', 'recency-weighted-games-not-effective-n', 'no-per-patch-counts', 'selection-bias-self-selected-picks', 'kit-notes-minimal-table', 'not-a-win-probability'],
+    limitations: ['kappa-estimated-by-moments-not-validated-oos', 'kit-delta-provisional', 'off-role-prior-fitted-on-3-patches', 'ess-exact-only-for-rows-with-per-patch-counts', 'no-per-patch-counts', 'selection-bias-self-selected-picks', 'kit-notes-minimal-table', 'not-a-win-probability'],
     details,
   };
   return {
@@ -58,7 +58,9 @@ export function createViabilityShrinkageEstimator(partial: Partial<ViabilityEsti
       const viability = assessViability(championId, role, evidence, cfg.viability, cfg.notes, cfg.deltaMax, K);
       if (evidence.games < cfg.minGames) return { ...base, state: 'INSUFFICIENT', mean: null, games: evidence.games, wins: evidence.wins, band: null, viability };
       const mu0 = 0.5 - viability.priorShiftPp / 100;
-      const mean = (evidence.wins + mu0 * K) / (evidence.games + K);
+      // Contracción en unidades de N efectivo: media = μ0 + (x̄ − μ0)·ESS/(ESS+K). Sin ESS conocido, ESS = games (fórmula previa).
+      const ess = Math.max(1e-9, Math.min(evidence.effectiveGames ?? evidence.games, evidence.games * 1.5));
+      const mean = mu0 + (evidence.wins / evidence.games - mu0) * (ess / (ess + K));
       return { ...base, state: 'ESTIMATED', mean, games: evidence.games, wins: evidence.wins, band: volumeBand(evidence.games, cfg.bands), viability };
     },
   };

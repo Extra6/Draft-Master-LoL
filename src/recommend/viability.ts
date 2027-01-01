@@ -97,6 +97,6 @@ export function assessViability(championId: string, role: Role, evidence: RoleEv
     convention,
     penalties,
     priorShiftPp: penalties.reduce((t, x) => t + x.pp, 0),
-    dataWeight: kappa === null ? null : games / (games + kappa),
+    dataWeight: kappa === null ? null : Math.min(evidence?.effectiveGames ?? games, games * 1.5) / (Math.min(evidence?.effectiveGames ?? games, games * 1.5) + kappa),
   };
 }

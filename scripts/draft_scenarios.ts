@@ -27,6 +27,7 @@ const drafts = (JSON.parse(fs.readFileSync('src/data/ladderDrafts.json', 'utf8')
 interface Case { id: string; scenario: string; role: Role; allies: string[]; enemies: string[]; expected: string; legacyTop5: string[]; v2Top5: string[]; legacyOk: boolean; v2Ok: boolean; justification: string; evidenceSource: string }
 const adversarial: Case[] = [];
 const stats: Record<string, { n: number; legacyOk: number; v2Ok: number }> = {};
+const quality: { win: number; v2Pct: number; legacyHit10: number; legacyRankPct: number | null }[] = [];
 const contract = { dupes: 0, unavailable: 0, nonEstimatedInTop10: 0, unflaggedExperimental: 0, nondeterministic: 0, ranks: 0 };
 
 function stateFor(role: Role, allies: (string | null)[], enemies: string[]): DraftState {
@@ -58,6 +59,12 @@ function record(scn: string, ok: { legacy: boolean; v2: boolean }, c: Omit<Case,
       const base = { id: `d${di}-${role}`, role, allies: alliesIds, enemies, evidenceSource: 'ladderDrafts.json (draft real; exploratorio)' };
       const v2 = v2Items(full, role, 10);
       const lg = legacyTop(full, role, 10);
+
+      // --- Calidad (proxy exploratorio): ¿dónde cae el pick REAL del azul en cada ranking, según ganó o perdió? ---
+      const actual = d.b[ri];
+      const v2Full = v2Items(stateFor(role, allies.map((x, i) => (i === ri ? null : x)).concat([]), enemies.slice(0, 0)), role, 200).map((x) => x.championId);
+      const idx = v2Full.indexOf(actual);
+      if (idx >= 0) quality.push({ win: d.w === 'B' ? 1 : 0, v2Pct: 1 - idx / v2Full.length, legacyHit10: lg.includes(actual) ? 1 : 0, legacyRankPct: null });
 
       // --- Contratos (aplican a ambos sistemas) ---
       const taken = new Set([...alliesIds, ...enemies]);
@@ -92,7 +99,11 @@ function record(scn: string, ok: { legacy: boolean; v2: boolean }, c: Omit<Case,
     }
   }
 
-  const report = { generatedFrom: 'src/data/ladderDrafts.json (exploratorio, sin pick order ni bans)', drafts: sample.length, contract, scenarios: Object.fromEntries(Object.entries(stats).map(([k, s]) => [k, { n: s.n, legacyRate: +(s.legacyOk / s.n).toFixed(3), v2Rate: +(s.v2Ok / s.n).toFixed(3) }])) };
+  const mean = (a: number[]) => a.reduce((x, y) => x + y, 0) / Math.max(1, a.length);
+  const boot = (xs: number[], ys: number[]) => { let seed = 12345; const r = () => (seed = (seed * 1664525 + 1013904223) % 4294967296) / 4294967296; const ds: number[] = []; for (let b = 0; b < 400; b++) { const a = xs.map(() => xs[Math.floor(r() * xs.length)]), c = ys.map(() => ys[Math.floor(r() * ys.length)]); ds.push(mean(a) - mean(c)); } ds.sort((p, q) => p - q); return [+ds[10].toFixed(4), +ds[389].toFixed(4)]; };
+  const W = quality.filter((q) => q.win), Lz = quality.filter((q) => !q.win);
+  const qualityReport = { note: 'Proxy exploratorio y EN MUESTRA (los drafts forman parte de los agregados): percentil del pick real del equipo azul en el ranking competitivo v2 (1 = primero) y acierto en el top-10 legacy, ganadores vs perdedores. No es validación predictiva.', slots: quality.length, winners: W.length, losers: Lz.length, v2PercentileWinners: +mean(W.map((q) => q.v2Pct)).toFixed(4), v2PercentileLosers: +mean(Lz.map((q) => q.v2Pct)).toFixed(4), v2PercentileDiffCI95: boot(W.map((q) => q.v2Pct), Lz.map((q) => q.v2Pct)), legacyHit10Winners: +mean(W.map((q) => q.legacyHit10)).toFixed(4), legacyHit10Losers: +mean(Lz.map((q) => q.legacyHit10)).toFixed(4), legacyHit10DiffCI95: boot(W.map((q) => q.legacyHit10), Lz.map((q) => q.legacyHit10)) };
+  const report = { quality: qualityReport, generatedFrom: 'src/data/ladderDrafts.json (exploratorio, sin pick order ni bans)', drafts: sample.length, contract, scenarios: Object.fromEntries(Object.entries(stats).map(([k, s]) => [k, { n: s.n, legacyRate: +(s.legacyOk / s.n).toFixed(3), v2Rate: +(s.v2Ok / s.n).toFixed(3) }])) };
   console.log(JSON.stringify(report, null, 1));
   if (args.has('--write')) {
     fs.writeFileSync('docs/research/draft_scenarios_report.json', JSON.stringify(report, null, 1) + '\n');

@@ -12,6 +12,8 @@ export interface RoleEvidence {
   /** Partidas del rol ponderadas por recencia. No es el N efectivo de Kish: ese dato no existe en los agregados actuales. */
   games: number;
   wins: number;
+  /** N efectivo de Kish (Σw)²/Σw² de las partidas del rol, si se conoce. Si falta, se usa `games`. */
+  effectiveGames?: number;
   /** Partidas ponderadas del campeón sumando todos los roles (opcional: permite medir cuánto de su uso ocurre en este rol). */
   championGames?: number;
 }

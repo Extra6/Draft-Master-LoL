@@ -1,0 +1,280 @@
+{
+ "note": "Ranking por media contraída (sin penalizaciones de viabilidad), filas con ≥100 partidas ponderadas. Exploratorio, mismos datos.",
+ "roles": {
+  "TOP": {
+   "kappaEss": 946,
+   "tauPp": 1.63,
+   "kappaWithoutEss": 1030,
+   "top10OverlapEssVsNoEss": 10,
+   "sensitivity": [
+    {
+     "kMult": 0.5,
+     "K": 473,
+     "top10Overlap": 7,
+     "top5Overlap": 2,
+     "spearman": 0.992
+    },
+    {
+     "kMult": 0.75,
+     "K": 710,
+     "top10Overlap": 8,
+     "top5Overlap": 5,
+     "spearman": 0.998
+    },
+    {
+     "kMult": 1,
+     "K": 946,
+     "top10Overlap": 10,
+     "top5Overlap": 5,
+     "spearman": 1
+    },
+    {
+     "kMult": 1.5,
+     "K": 1420,
+     "top10Overlap": 9,
+     "top5Overlap": 4,
+     "spearman": 0.997
+    },
+    {
+     "kMult": 2,
+     "K": 1893,
+     "top10Overlap": 7,
+     "top5Overlap": 4,
+     "spearman": 0.994
+    }
+   ],
+   "top10": [
+    "Urgot",
+    "Shen",
+    "Riven",
+    "Kayle",
+    "Fiddlesticks",
+    "Fiora",
+    "Anivia",
+    "Qiyana",
+    "Warwick",
+    "Galio"
+   ]
+  },
+  "JUNGLE": {
+   "kappaEss": 863,
+   "tauPp": 1.7,
+   "kappaWithoutEss": 905,
+   "top10OverlapEssVsNoEss": 10,
+   "sensitivity": [
+    {
+     "kMult": 0.5,
+     "K": 431,
+     "top10Overlap": 9,
+     "top5Overlap": 4,
+     "spearman": 0.996
+    },
+    {
+     "kMult": 0.75,
+     "K": 647,
+     "top10Overlap": 9,
+     "top5Overlap": 5,
+     "spearman": 0.999
+    },
+    {
+     "kMult": 1,
+     "K": 863,
+     "top10Overlap": 10,
+     "top5Overlap": 5,
+     "spearman": 1
+    },
+    {
+     "kMult": 1.5,
+     "K": 1294,
+     "top10Overlap": 9,
+     "top5Overlap": 5,
+     "spearman": 0.994
+    },
+    {
+     "kMult": 2,
+     "K": 1726,
+     "top10Overlap": 9,
+     "top5Overlap": 4,
+     "spearman": 0.986
+    }
+   ],
+   "top10": [
+    "Kindred",
+    "RekSai",
+    "Nidalee",
+    "Ivern",
+    "Zyra",
+    "Lillia",
+    "Zaahen",
+    "Shaco",
+    "Trundle",
+    "Qiyana"
+   ]
+  },
+  "MID": {
+   "kappaEss": 890,
+   "tauPp": 1.68,
+   "kappaWithoutEss": 963,
+   "top10OverlapEssVsNoEss": 10,
+   "sensitivity": [
+    {
+     "kMult": 0.5,
+     "K": 445,
+     "top10Overlap": 8,
+     "top5Overlap": 3,
+     "spearman": 0.994
+    },
+    {
+     "kMult": 0.75,
+     "K": 668,
+     "top10Overlap": 9,
+     "top5Overlap": 4,
+     "spearman": 0.999
+    },
+    {
+     "kMult": 1,
+     "K": 890,
+     "top10Overlap": 10,
+     "top5Overlap": 5,
+     "spearman": 1
+    },
+    {
+     "kMult": 1.5,
+     "K": 1336,
+     "top10Overlap": 10,
+     "top5Overlap": 5,
+     "spearman": 0.997
+    },
+    {
+     "kMult": 2,
+     "K": 1781,
+     "top10Overlap": 9,
+     "top5Overlap": 5,
+     "spearman": 0.993
+    }
+   ],
+   "top10": [
+    "Riven",
+    "Taliyah",
+    "Zoe",
+    "Annie",
+    "Fizz",
+    "Vex",
+    "KogMaw",
+    "Gwen",
+    "Gragas",
+    "Kayle"
+   ]
+  },
+  "ADC": {
+   "kappaEss": 914,
+   "tauPp": 1.65,
+   "kappaWithoutEss": 975,
+   "top10OverlapEssVsNoEss": 10,
+   "sensitivity": [
+    {
+     "kMult": 0.5,
+     "K": 457,
+     "top10Overlap": 7,
+     "top5Overlap": 5,
+     "spearman": 0.991
+    },
+    {
+     "kMult": 0.75,
+     "K": 685,
+     "top10Overlap": 9,
+     "top5Overlap": 5,
+     "spearman": 0.997
+    },
+    {
+     "kMult": 1,
+     "K": 914,
+     "top10Overlap": 10,
+     "top5Overlap": 5,
+     "spearman": 1
+    },
+    {
+     "kMult": 1.5,
+     "K": 1371,
+     "top10Overlap": 10,
+     "top5Overlap": 4,
+     "spearman": 0.996
+    },
+    {
+     "kMult": 2,
+     "K": 1828,
+     "top10Overlap": 10,
+     "top5Overlap": 4,
+     "spearman": 0.994
+    }
+   ],
+   "top10": [
+    "Karthus",
+    "Katarina",
+    "Velkoz",
+    "Taliyah",
+    "Veigar",
+    "Zeri",
+    "Mel",
+    "Viktor",
+    "Hwei",
+    "Draven"
+   ]
+  },
+  "SUPPORT": {
+   "kappaEss": 704,
+   "tauPp": 1.88,
+   "kappaWithoutEss": 735,
+   "top10OverlapEssVsNoEss": 10,
+   "sensitivity": [
+    {
+     "kMult": 0.5,
+     "K": 352,
+     "top10Overlap": 9,
+     "top5Overlap": 5,
+     "spearman": 0.987
+    },
+    {
+     "kMult": 0.75,
+     "K": 528,
+     "top10Overlap": 9,
+     "top5Overlap": 5,
+     "spearman": 0.996
+    },
+    {
+     "kMult": 1,
+     "K": 704,
+     "top10Overlap": 10,
+     "top5Overlap": 5,
+     "spearman": 1
+    },
+    {
+     "kMult": 1.5,
+     "K": 1057,
+     "top10Overlap": 10,
+     "top5Overlap": 5,
+     "spearman": 0.996
+    },
+    {
+     "kMult": 2,
+     "K": 1409,
+     "top10Overlap": 10,
+     "top5Overlap": 5,
+     "spearman": 0.99
+    }
+   ],
+   "top10": [
+    "Rell",
+    "Galio",
+    "Alistar",
+    "Maokai",
+    "Taric",
+    "Annie",
+    "Sona",
+    "Thresh",
+    "Elise",
+    "Senna"
+   ]
+  }
+ }
+}
