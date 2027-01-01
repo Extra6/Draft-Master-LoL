@@ -15,6 +15,7 @@
     "test:interactions": "tsx scripts/test_interactions.ts && tsx scripts/audit_ddragon_discrepancies.ts && tsx scripts/check_ddragon_coverage.ts && tsx scripts/test_mechanical_scoring.ts && tsx scripts/test_stage1a_extraction.ts",
     "test:e2e": "mkdir -p /tmp/e2e && node scripts/e2e_sandbox_chrome.mjs",
     "test:overlay-widths": "node scripts/check_overlay_widths.mjs",
+    "test:overlay-stress": "STRESS=1 STRESS_LEN=24 STRESS_SKIP_CHROME=1 STRESS_SEL='[data-testid^=rec-v2],[data-testid^=overlay-build],[data-testid^=overlay-item],[data-testid^=overlay-rune],[data-testid*=scout],[data-testid*=roster],[data-testid*=vs]' WIDTHS=340,480,1440 node scripts/check_overlay_widths.mjs",
     "test:monkey": "node scripts/e2e_monkey.mjs",
     "build:knowledge": "tsx scripts/build_ddragon_knowledge.ts",
     "audit:stage1b": "tsx scripts/audit_stage1b_corpus.ts",

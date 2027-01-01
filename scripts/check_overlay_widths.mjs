@@ -5,7 +5,7 @@ import fs from 'node:fs';
 const bin = process.env.CHROME_BIN || ['/ms-playwright/chromium_headless_shell-1247/chrome-headless-shell-linux64/chrome-headless-shell'].find((p) => fs.existsSync(p)) || 'chromium';
 const port = 9447, base = `http://localhost:${process.env.PORT || 3111}/`;
 const screens = ['?overlay=1', '?overlay=1&build=1', '?overlay=1&vs=1', '?overlay=1&idle=1', '?overlay=1&live=1', '?overlay=1&postgame=1', '?overlay=1&scout=1', '?overlay=1&scout=1&full=1'];
-const widths = [340, 480, 768, 820, 1440];
+const widths = process.env.WIDTHS ? process.env.WIDTHS.split(',').map(Number) : [340, 480, 768, 820, 1440];
 // Se repite con la arquitectura heredada y con v2 (lista RankedRecList + chips de contexto/viabilidad), para detectar desbordes de v2.
 const archs = process.env.ARCHS ? process.env.ARCHS.split(',') : ['legacy', 'v2'];
 const chrome = spawn(bin, ['--headless=new', '--no-sandbox', '--disable-gpu', `--remote-debugging-port=${port}`, '--window-size=1440,900', '--user-data-dir=/tmp/chk_widths', 'about:blank'], { stdio: 'ignore' });
@@ -25,7 +25,7 @@ for (const w of widths) {
   for (const s of screens) {
     await send('Page.navigate', { url: base + s + (arch === 'v2' ? '&rec=v2' : '') }); await sleep(3500);
     if (process.env.STRESS) { // estrés: cada hoja de texto recibe una palabra larguísima sin espacios y cada chip/etiqueta se triplica
-      await send('Runtime.evaluate', { expression: `(() => { const LONG = 'NombreExtremadamenteLargoSinEspaciosParaForzarDesbordeHorizontal0123456789'; for (const el of document.querySelectorAll('body *')) { if (el.children.length === 0 && el.textContent && el.textContent.trim().length > 0 && !['SCRIPT','STYLE'].includes(el.tagName)) { el.textContent = el.textContent + ' ' + LONG; if (/chip|badge|tag|pill|rec-v2/.test(el.className?.toString() || '')) el.textContent = el.textContent + ' ' + LONG; } } })()` }); await sleep(400);
+      await send('Runtime.evaluate', { expression: `(() => { const LONG = 'NombreExtremadamenteLargoSinEspaciosParaForzarDesbordeHorizontal0123456789'.slice(0, ${Number(process.env.STRESS_LEN || 70)}); for (const el of document.querySelectorAll('body *')) { if (${process.env.STRESS_SEL ? `el.closest(${JSON.stringify(process.env.STRESS_SEL)}) && ` : ''}${process.env.STRESS_SKIP_CHROME ? "!el.closest('button,[class*=tracking-],[class*=tabular-nums],[class*=font-mono]') && /[A-Za-zÀ-ÿ]{4,}/.test(el.textContent) && " : ''}el.children.length === 0 && el.textContent && el.textContent.trim().length > 0 && !['SCRIPT','STYLE'].includes(el.tagName)) { el.textContent = el.textContent + ' ' + LONG; if (/chip|badge|tag|pill|rec-v2/.test(el.className?.toString() || '')) el.textContent = el.textContent + ' ' + LONG; } } })()` }); await sleep(400);
     }
     const r = await send('Runtime.evaluate', { returnByValue: true, expression: `(() => { const de = document.documentElement; const over = []; for (const el of document.querySelectorAll('body *')) { const b = el.getBoundingClientRect(); if (b.width > 0 && (b.right > innerWidth + 1 || b.left < -1)) { const cs = getComputedStyle(el); if (cs.position !== 'fixed' && !el.closest('[class*=overflow-x-auto],[class*=overflow-auto]')) over.push(el.tagName + '.' + String(el.className).slice(0, 50)); } } return { sw: de.scrollWidth, iw: innerWidth, text: document.body.innerText.length, over: over.slice(0, 3) }; })()` });
     const v = r.result?.result?.value; n++;

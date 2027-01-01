@@ -249,14 +249,14 @@ export default function OverlayBuild({
                           <span
                             key={`${s.need}-${s.id}`}
                             data-provenance={s.evidence.provenance}
-                            className={`inline-flex items-center gap-1 px-1 py-0.5 rounded border text-[9px] ${
+                            className={`inline-flex max-w-full flex-wrap items-center gap-1 px-1 py-0.5 rounded border text-[9px] ${
                               isTheory
                                 ? 'border-dashed border-amber-400/50 bg-amber-500/5 text-amber-100'
                                 : 'border-emerald-400/40 bg-emerald-500/5 text-emerald-100'
                             }`}
                           >
                             {items && <SafeImg src={itemIconUrl(items.version, String(s.id))} alt={s.name} width={16} height={16} className="rounded" />}
-                            <span>{s.name}</span>
+                            <span className="min-w-0 break-words">{s.name}</span>
                             <span className="text-lo-silver">({t(`ovl.need.${s.need}` as TranslationKey)}{s.isComponent ? ` · ${t('build.ev.component')}` : ''})</span>
                             <span className={`font-mono ${isTheory ? 'text-amber-300' : 'text-emerald-300'}`}>
                               {isTheory ? t('build.ev.theoretical') : t('build.ev.history', { pr: s.evidence.pickRate ?? 0, n: s.evidence.itemGamesWeighted })}

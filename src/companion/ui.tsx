@@ -64,7 +64,7 @@ export function Card({ title, aside, children, testid, className = '' }: { title
 }
 
 export function Chip({ tone = 'neutral', children, title, testid }: { tone?: Tone; children: ReactNode; title?: string; testid?: string }) {
-  return <span data-testid={testid} title={title} className={`inline-flex items-center gap-1 rounded-full border px-2 py-[1px] text-[10px] font-medium leading-4 whitespace-nowrap ${CHIP_TONE[tone]}`}>{children}</span>;
+  return <span data-testid={testid} title={title} className={`inline-flex max-w-full items-center gap-1 overflow-hidden rounded-full border px-2 py-[1px] text-[10px] font-medium leading-4 whitespace-nowrap ${CHIP_TONE[tone]}`}>{children}</span>;
 }
 
 const BAR_TONE: Record<Tone, string> = { good: 'bg-emerald-400', bad: 'bg-rose-400', warn: 'bg-amber-400', info: 'bg-sky-400', brand: 'bg-lo-gold', neutral: 'bg-lo-silver/70' };
