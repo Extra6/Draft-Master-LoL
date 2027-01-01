@@ -1,8 +1,8 @@
 {
  "schema": "draftmaster-research/1",
- "generatedAt": "2027-01-01T01:33:58.854Z",
- "normVersion": 1,
- "featureVersion": 1,
+ "generatedAt": "2027-01-01T06:42:53.605Z",
+ "normVersion": 2,
+ "featureVersion": 2,
  "matches": 112486,
  "participants": 1124860,
  "matchesWithTimeline": 14234,
@@ -77,6 +77,11 @@
    "total": 112486,
    "pct": 100
   },
+  "matches.surrender": {
+   "present": 0,
+   "total": 112486,
+   "pct": 0
+  },
   "matches.pickOrderAvailable": {
    "present": 112486,
    "total": 112486,
@@ -88,9 +93,9 @@
    "pct": 100
   },
   "matches.hasTimeline": {
-   "present": 112486,
+   "present": 19922,
    "total": 112486,
-   "pct": 100
+   "pct": 17.71
   },
   "matches.schema": {
    "present": 112486,
@@ -313,6 +318,11 @@
    "pct": 100
   },
   "participants.timePlayed": {
+   "present": 1124860,
+   "total": 1124860,
+   "pct": 100
+  },
+  "participants.teamEarlySurrendered": {
    "present": 1124860,
    "total": 1124860,
    "pct": 100

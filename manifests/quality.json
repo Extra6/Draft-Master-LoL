@@ -1,0 +1,104 @@
+{
+ "validationVersion": 1,
+ "total": 112486,
+ "tiers": {
+  "B_REFERENCE": 95431,
+  "X_EXCLUDED": 2870,
+  "A_VALID": 14185
+ },
+ "status": {
+  "REFERENCE_NO_TIMELINE": 89744,
+  "EXCLUDED": 2870,
+  "VALID_SNAPSHOT": 14185,
+  "REFERENCE_PARTIAL_TIMELINE": 5687
+ },
+ "timelineSpec": {
+  "NONE": 92564,
+  "S1_SNAPSHOT": 14233,
+  "PARTIAL": 5689
+ },
+ "exclusionReasons": {
+  "timeline_missing": 89744,
+  "short_game_unverified": 1405,
+  "remake_early_surrender": 1405,
+  "roles_ambiguous": 154,
+  "timeline_partial": 5687,
+  "inactivity_evidence_timeline": 48,
+  "winner_missing": 3,
+  "winner_inconsistent": 3
+ },
+ "bansStatus": {
+  "BANS_CORRUPT": 48770,
+  "BANS_SLOTS_FULL_SOME_EMPTY": 24736,
+  "BANS_COMPLETE_10": 38980
+ },
+ "bansRealDist": {
+  "4": 5,
+  "5": 44,
+  "6": 239,
+  "7": 1474,
+  "8": 7497,
+  "9": 31233,
+  "10": 71994
+ },
+ "timelineNotes": {
+  "no_timeline": 92564,
+  "snapshot_has_no_rows_game_shorter_than_Nmin_format_limit": 5688,
+  "gold_or_xp_zero_at_Nmin_pidN": 1
+ },
+ "timelineRecoverable": 98253,
+ "byPatch": {
+  "16.22": {
+   "total": 5298,
+   "valid": 21,
+   "validFull": 0,
+   "snapshot": 21,
+   "partial": 4,
+   "none": 5273
+  },
+  "16.23": {
+   "total": 39594,
+   "valid": 767,
+   "validFull": 0,
+   "snapshot": 768,
+   "partial": 285,
+   "none": 38541
+  },
+  "16.24": {
+   "total": 67594,
+   "valid": 13397,
+   "validFull": 0,
+   "snapshot": 13444,
+   "partial": 5400,
+   "none": 48750
+  }
+ },
+ "byRole": {
+  "TOP": {
+   "slots": 224938,
+   "validSlots": 28370
+  },
+  "JUNGLE": {
+   "slots": 224955,
+   "validSlots": 28370
+  },
+  "MID": {
+   "slots": 224942,
+   "validSlots": 28370
+  },
+  "ADC": {
+   "slots": 224936,
+   "validSlots": 28370
+  },
+  "SUPPORT": {
+   "slots": 224932,
+   "validSlots": 28370
+  },
+  "null": {
+   "slots": 157,
+   "validSlots": 0
+  }
+ },
+ "qualityHash": "7c04174d111b48de652a6df7a4eabf4724d826e30e98606a9c0e714973c6b461",
+ "generatedAt": "2027-01-01T06:41:58.428Z"
+}
