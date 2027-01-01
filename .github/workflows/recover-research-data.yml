@@ -38,9 +38,15 @@ jobs:
         if: ${{ github.event.inputs.inventory_artifacts != 'false' }}
         env: { GH_TOKEN: '${{ github.token }}' }
         run: node scripts/pipeline/inventory_artifacts.mjs --out inventory
+      - name: Importar timelines completos del backfill (Release research-timelines)
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          mkdir -p .cache/research/tlfull-import
+          gh release download research-timelines --repo "$GITHUB_REPOSITORY" -p 'tlfull-*.jsonl.gz' -D .cache/research/tlfull-import 2>&1 | tail -3 || echo "sin release research-timelines todavía"
+          ls .cache/research/tlfull-import | wc -l
       - name: Pipeline granular
-        env: { NODE_OPTIONS: --max-old-space-size=5120 }
-        run: npx tsx scripts/pipeline/run.ts --store .cache/research
+        env: { NODE_OPTIONS: --max-old-space-size=7168 }
+        run: npx tsx scripts/pipeline/run.ts --store .cache/research --full-dir .cache/research/tlfull-import
       - name: Publicar dataset persistente (rama research-data + Release)
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |

@@ -15,9 +15,11 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
+import { richFromRaw, countsFromRich, type RichTimeline } from './timelineRich';
+import { assessMatch, isMainEligible, VALIDATION_VERSION, type Quality, type QBan, type QMatch, type QPart, type QTimeline } from './quality';
 
-export const NORM_VERSION = 1;
-export const FEATURE_VERSION = 1;
+export const NORM_VERSION = 2;
+export const FEATURE_VERSION = 2;
 export const SCHEMA = 'draftmaster-research/1';
 export const MINUTES = [5, 10, 15, 20, 25] as const;
 export type State = 'DISCOVERED' | 'DETAILS_FETCHED' | 'TIMELINE_FETCHED' | 'NORMALIZED' | 'FEATURES_BUILT' | 'AGGREGATED' | 'VALIDATED' | 'FAILED';
@@ -29,10 +31,11 @@ export const POSITIONS: Record<string, string> = { TOP: 'TOP', JUNGLE: 'JUNGLE',
 
 export interface Ctx { store: string; db: DatabaseSync; ladderDir: string; timelineDir: string; log: (s: string) => void }
 export function openCtx(store: string, ladderDir = '.cache/ladder', timelineDir = '.cache/timeline', log = (s: string) => console.log(s)): Ctx {
-  for (const d of ['raw', 'norm', 'features', 'core', 'manifests']) fs.mkdirSync(path.join(store, d), { recursive: true });
+  for (const d of ['raw', 'norm', 'features', 'core', 'reference', 'quality', 'manifests']) fs.mkdirSync(path.join(store, d), { recursive: true });
   const db = new DatabaseSync(path.join(store, 'state.sqlite'));
   db.exec(`CREATE TABLE IF NOT EXISTS matches (matchId TEXT PRIMARY KEY, region TEXT, state TEXT NOT NULL, rawPath TEXT, rawSha TEXT, tlPath TEXT, tlSha TEXT,
     normVersion INTEGER DEFAULT 0, featVersion INTEGER DEFAULT 0, patch TEXT, queueId INTEGER, error TEXT, attempts INTEGER DEFAULT 0, updated TEXT);
+    CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
     CREATE TABLE IF NOT EXISTS runs (id INTEGER PRIMARY KEY AUTOINCREMENT, stage TEXT, startedAt TEXT, counts TEXT);`);
   return { store, db, ladderDir, timelineDir, log };
 }
@@ -96,6 +99,21 @@ export function attachTimelines(ctx: Ctx) {
   return { attached: n };
 }
 
+/** Importa timelines completos (formato rico v3, shards JSONL.gz del backfill) y reemplaza snapshots compactos. Idempotente por sha. */
+export function importFullTimelines(ctx: Ctx, dir: string) {
+  let n = 0, skipped = 0, unknown = 0; if (!dir || !fs.existsSync(dir)) return { imported: 0, skipped, unknown };
+  const get = ctx.db.prepare(`SELECT tlSha FROM matches WHERE matchId=?`);
+  const upd = ctx.db.prepare(`UPDATE matches SET tlPath=?, tlSha=?, state=CASE WHEN state IN ('DETAILS_FETCHED') THEN 'TIMELINE_FETCHED' ELSE state END, normVersion=0, updated=? WHERE matchId=?`);
+  for (const f of fs.readdirSync(dir).filter((x) => /^tlfull-.*\.jsonl\.gz$/.test(x)).sort()) for (const t of readJsonl(path.join(dir, f))) {
+    if (t?.v !== 3 || !t.matchId) continue; const cur = get.get(t.matchId) as any; if (!cur) { unknown++; continue; }
+    const buf = Buffer.from(JSON.stringify(t)); const sh = 'full:' + sha256(buf); if (cur.tlSha === sh) { skipped++; continue; }
+    const d = path.join(ctx.store, 'tlfull'); fs.mkdirSync(d, { recursive: true }); const fp = path.join(d, `${String(t.matchId).replace(/[^A-Za-z0-9_]/g, '')}.json.gz`); fs.writeFileSync(fp, zlib.gzipSync(buf, { level: 9 }));
+    upd.run(fp, sh, now(), t.matchId); n++;
+  }
+  ctx.log(`importFull: ${n} timelines completos importados · ${skipped} ya presentes · ${unknown} sin partida`);
+  return { imported: n, skipped, unknown };
+}
+
 /** Reintenta partidas FAILED (máx. 3 intentos) re-leyendo su archivo; reanuda tras fallos sin repetir descargas. */
 export function retryFailed(ctx: Ctx) {
   const r = ctx.db.prepare(`UPDATE matches SET state='DETAILS_FETCHED', normVersion=0, updated=? WHERE state='FAILED' AND attempts<3`).run(now());
@@ -116,7 +134,7 @@ const slimParticipant = (p: any, matchId: string, patch: string | null, win: boo
     runes: styles.flatMap((s: any) => (s.selections ?? []).map((x: any) => x.perk)), statPerks: per.statPerks ?? null,
     goldPerMinute: p.challenges?.goldPerMinute ?? null, laneMinionsFirst10: p.challenges?.laneMinionsFirst10Minutes ?? null, soloKills: p.challenges?.soloKills ?? null,
     firstBlood: !!p.firstBloodKill, turretKills: p.turretKills, inhibitorKills: p.inhibitorKills, dragonKills: p.dragonKills, baronKills: p.baronKills,
-    timePlayed: p.timePlayed, gameWon: win };
+    timePlayed: p.timePlayed, teamEarlySurrendered: p.teamEarlySurrendered ?? null, gameWon: win };
   return pr;
 };
 const stripPII = (o: any): any => { if (Array.isArray(o)) return o.map(stripPII); if (o && typeof o === 'object') { const r: any = {}; for (const [k, v] of Object.entries(o)) { if (k === 'puuid') r.playerKey = playerKey(v as string); else if (!PII.has(k)) r[k] = stripPII(v); } return r; } return o; };
@@ -139,23 +157,23 @@ export function normalize(ctx: Ctx, opts: { force?: boolean } = {}) {
       const patch = info.gameVersion ? info.gameVersion.split('.').slice(0, 2).join('.') : null;
       raw.write({ matchId: id, region: r.region, metadata: { matchId: id }, info: stripPII(info) });
       const winTeam = info.teams?.find((t: any) => t.win)?.teamId ?? info.participants.find((p: any) => p.win)?.teamId ?? null;
-      nm.write({ matchId: id, region: r.region, patch, gameVersion: info.gameVersion, queueId: info.queueId, gameMode: info.gameMode, gameCreation: info.gameCreation, gameStart: info.gameStartTimestamp, gameEnd: info.gameEndTimestamp, durationSec: info.gameDuration, winTeam, earlySurrender: !!info.gameEndedInEarlySurrender,
+      nm.write({ matchId: id, region: r.region, patch, gameVersion: info.gameVersion, queueId: info.queueId, gameMode: info.gameMode, gameCreation: info.gameCreation, gameStart: info.gameStartTimestamp, gameEnd: info.gameEndTimestamp, durationSec: info.gameDuration, winTeam, earlySurrender: !!info.gameEndedInEarlySurrender, surrender: info.gameEndedInSurrender ?? null,
         pickOrderAvailable: false, pickOrderNote: 'Match-V5 no expone el orden de picks; solo el turno de los bans (pickTurn)', hasTimeline: !!r.tlPath, schema: SCHEMA });
       for (const p of info.participants) np.write(slimParticipant(p, id, patch, !!p.win));
       for (const t of info.teams ?? []) for (const b of t.bans ?? []) nb.write({ matchId: id, teamId: t.teamId, championId: b.championId, pickTurn: b.pickTurn });
       if (r.tlPath) {
-        const tl = loadJson(r.tlPath); const frames = tl?.info?.frames;
+        const tl = loadJson(r.tlPath);
         if (Array.isArray(tl?.s)) {
           // Formato compacto de la caché de CI (TimelineSnap v1/v2): oro/xp/cs en los minutos 5/10/15/20/25 + compras [seg, itemId] + habilidades. No hay frames completos.
           rawTl.write({ matchId: id, format: 'snapshot', v: tl.v ?? 1, s: tl.s, b: tl.b ?? null, k: tl.k ?? null });
           tl.s.forEach((row: number[] | null, idx: number) => { if (!row) return; MINUTES.forEach((min, j) => nf.write({ matchId: id, minute: min, ts: min * 60000, pid: idx + 1, gold: row[3 * j], currentGold: null, xp: row[3 * j + 1], level: null, cs: row[3 * j + 2], x: null, y: null, dmgChamps: null, source: 'snapshot' })); });
           (tl.b ?? []).forEach((buys: [number, number][], idx: number) => (buys ?? []).forEach(([sec, itemId]) => ne.write({ matchId: id, ts: sec * 1000, type: 'ITEM_PURCHASED', participantId: idx + 1, itemId, killerId: null, victimId: null, assists: null, monster: null, subType: null, teamId: null, laneType: null, x: null, y: null })));
-        }
-        if (Array.isArray(frames)) {
-          rawTl.write({ matchId: id, info: { frameInterval: tl.info.frameInterval, frames: stripPII(frames), participants: (tl.info.participants ?? []).map((x: any) => ({ participantId: x.participantId, playerKey: playerKey(x.puuid) })) } });
-          for (const [i, f] of frames.entries()) {
-            for (const [pid, pf] of Object.entries<any>(f.participantFrames ?? {})) nf.write({ matchId: id, minute: Math.round((f.timestamp ?? i * 60000) / 60000), ts: f.timestamp, pid: Number(pid), gold: pf.totalGold, currentGold: pf.currentGold, xp: pf.xp, level: pf.level, cs: (pf.minionsKilled ?? 0) + (pf.jungleMinionsKilled ?? 0), x: pf.position?.x ?? null, y: pf.position?.y ?? null, dmgChamps: pf.damageStats?.totalDamageDoneToChampions ?? null });
-            for (const e of f.events ?? []) if (['CHAMPION_KILL', 'ELITE_MONSTER_KILL', 'BUILDING_KILL', 'TURRET_PLATE_DESTROYED', 'ITEM_PURCHASED', 'WARD_PLACED', 'CHAMPION_SPECIAL_KILL', 'DRAGON_SOUL_GIVEN', 'GAME_END'].includes(e.type)) ne.write({ matchId: id, ts: e.timestamp, type: e.type, killerId: e.killerId ?? null, victimId: e.victimId ?? null, assists: e.assistingParticipantIds ?? null, participantId: e.participantId ?? null, itemId: e.itemId ?? null, monster: e.monsterType ?? null, subType: e.monsterSubType ?? e.killType ?? e.buildingType ?? null, teamId: e.teamId ?? e.killerTeamId ?? null, laneType: e.laneType ?? null, x: e.position?.x ?? null, y: e.position?.y ?? null });
+        } else {
+          const rich: RichTimeline | null = tl?.v === 3 ? tl : richFromRaw(id, tl, playerKey);
+          if (rich) {
+            rawTl.write(rich);
+            for (const [i, f] of rich.frames.entries()) f.p.forEach((q, pi) => { if (!q) return; const nn = (x: number) => (Number.isFinite(x) ? x : null); nf.write({ matchId: id, minute: Math.round(f.t / 60000) || i, ts: f.t, pid: pi + 1, gold: q[0], currentGold: nn(q[8]), xp: nn(q[1]), level: nn(q[2]), cs: q[3], jungleCs: q[4], x: nn(q[6]), y: nn(q[7]), dmgChamps: nn(q[5]), source: 'full' }); });
+            for (const e of rich.ev) ne.write({ matchId: id, ts: e.ts, type: e.type, killerId: e.killerId ?? null, victimId: e.victimId ?? null, assists: e.assists ?? null, participantId: e.participantId ?? null, itemId: e.itemId ?? null, monster: e.monster ?? null, subType: e.subType ?? null, teamId: e.teamId ?? null, laneType: e.laneType ?? null, x: e.x ?? null, y: e.y ?? null });
           }
         }
       }
@@ -168,24 +186,84 @@ export function normalize(ctx: Ctx, opts: { force?: boolean } = {}) {
   return { processed, failed };
 }
 
+
+// ---------- calidad: elegibilidad por partida (única puerta hacia core/features/reference) ----------
+const loadNorm = (ctx: Ctx, pre: string) => fs.readdirSync(path.join(ctx.store, 'norm')).filter((f) => f.startsWith(pre + '-')).sort().map((f) => path.join(ctx.store, 'norm', f));
+export function quality(ctx: Ctx) {
+  const ms = new Map<string, QMatch>(); const parts = new Map<string, QPart[]>(); const bans = new Map<string, QBan[]>();
+  for (const f of loadNorm(ctx, 'matches')) for (const m of readJsonl(f)) ms.set(m.matchId, { matchId: m.matchId, patch: m.patch, queueId: m.queueId, durationSec: m.durationSec, winTeam: m.winTeam, earlySurrender: !!m.earlySurrender, surrender: m.surrender ?? null });
+  for (const f of loadNorm(ctx, 'participants')) for (const p of readJsonl(f)) (parts.get(p.matchId) ?? parts.set(p.matchId, []).get(p.matchId)!).push({ pid: p.pid, teamId: p.teamId, role: p.role, individualPosition: p.individualPosition, championId: p.championId, win: p.win, kills: p.kills, deaths: p.deaths, assists: p.assists, cs: p.cs, timePlayed: p.timePlayed, teamEarlySurrendered: p.teamEarlySurrendered ?? null });
+  for (const f of loadNorm(ctx, 'bans')) for (const b of readJsonl(f)) (bans.get(b.matchId) ?? bans.set(b.matchId, []).get(b.matchId)!).push({ teamId: b.teamId, championId: b.championId, pickTurn: b.pickTurn });
+  // timelines por partida, reconstruidos desde las filas normalizadas (snapshot o full)
+  const snap = new Map<string, (number[] | null)[]>(); const full = new Map<string, Map<number, (number[] | null)[]>>(); const evs = new Map<string, any[]>();
+  for (const f of loadNorm(ctx, 'timeline_frames')) for (const r of readJsonl(f)) {
+    if (r.source === 'snapshot') { const s = snap.get(r.matchId) ?? Array.from({ length: 10 }, () => null as number[] | null); snap.set(r.matchId, s); const row = (s[r.pid - 1] ??= []) as number[]; const j = [5, 10, 15, 20, 25].indexOf(r.minute); row[3 * j] = r.gold; row[3 * j + 1] = r.xp; row[3 * j + 2] = r.cs; }
+    else { const fm = full.get(r.matchId) ?? new Map(); full.set(r.matchId, fm); const fr = fm.get(r.ts) ?? Array.from({ length: 10 }, () => null as number[] | null); fm.set(r.ts, fr); fr[r.pid - 1] = [r.gold, r.xp ?? NaN, r.level ?? NaN, r.cs, r.jungleCs ?? NaN, r.dmgChamps ?? NaN, r.x ?? NaN, r.y ?? NaN, r.currentGold ?? NaN]; }
+  }
+  for (const f of loadNorm(ctx, 'timeline_events')) for (const e of readJsonl(f)) if (full.has(e.matchId)) (evs.get(e.matchId) ?? evs.set(e.matchId, []).get(e.matchId)!).push(e);
+  clearLayer(ctx.store, 'quality');
+  const w2 = new ShardWriter(path.join(ctx.store, 'quality'), 'quality');
+  const rep: any = { validationVersion: VALIDATION_VERSION, total: 0, tiers: {} as Record<string, number>, status: {} as Record<string, number>, timelineSpec: {} as Record<string, number>, exclusionReasons: {} as Record<string, number>, bansStatus: {} as Record<string, number>, bansRealDist: {} as Record<string, number>, timelineNotes: {} as Record<string, number>, timelineRecoverable: 0, byPatch: {} as Record<string, any>, byRole: {} as Record<string, any> };
+  const inc = (o: Record<string, number>, k: string) => (o[k] = (o[k] ?? 0) + 1);
+  const tlOf = (id: string): QTimeline | null => {
+    const fm = full.get(id);
+    if (fm) {
+      const frames = [...fm.entries()].sort((a, b) => a[0] - b[0]).map(([t, p]) => ({ t, p }));
+      const rich: RichTimeline = { v: 3, matchId: id, frameInterval: frames.length > 1 ? frames[1].t - frames[0].t : 60000, frames, ev: (evs.get(id) ?? []).map((e) => ({ ...e })), pids: [] };
+      const c = countsFromRich(rich); return { kind: 'full', frames, frameInterval: rich.frameInterval, ...c };
+    }
+    if (snap.has(id)) return { kind: 'snapshot', s: snap.get(id)!.map((r) => (r && r.length === 15 && r.every((x) => x !== undefined) ? r : null)) };
+    return null;
+  };
+  const roleRows = new Map<string, number>();
+  for (const [id, m] of ms) {
+    const ps = (parts.get(id) ?? []).sort((a, b) => a.pid - b.pid);
+    // un snapshot compacto sin filas (null) existe pero está vacío: se evalúa como PARTIAL, no como ausente
+    let tl = tlOf(id); if (!tl && ctx.db.prepare(`SELECT tlPath FROM matches WHERE matchId=?`).get(id)) { const r = ctx.db.prepare(`SELECT tlPath FROM matches WHERE matchId=?`).get(id) as any; if (r?.tlPath) tl = { kind: 'snapshot', s: [] }; }
+    const q = assessMatch(m, ps, bans.get(id) ?? [], tl);
+    w2.write(q); rep.total++;
+    inc(rep.tiers, q.tier); inc(rep.status, q.qualityStatus); inc(rep.timelineSpec, q.timelineCompleteness); inc(rep.bansStatus, q.bansStatus); inc(rep.bansRealDist, String(q.bansReal));
+    for (const r of q.exclusionReasons) inc(rep.exclusionReasons, r); for (const n of q.timelineNotes) inc(rep.timelineNotes, n.replace(/\d+/g, 'N')); if (q.timelineRecoverable) rep.timelineRecoverable++;
+    const pp = (rep.byPatch[m.patch ?? 'null'] ??= { total: 0, valid: 0, validFull: 0, snapshot: 0, partial: 0, none: 0 }); pp.total++; if (q.isCompetitiveValid) pp.valid++; if (q.isCompetitiveValidFull) pp.validFull++; if (q.timelineCompleteness === 'S1_SNAPSHOT') pp.snapshot++; else if (q.timelineCompleteness === 'PARTIAL') pp.partial++; else if (q.timelineCompleteness === 'NONE') pp.none++;
+    for (const p of ps) { const rr = (rep.byRole[p.role ?? 'null'] ??= { slots: 0, validSlots: 0 }); rr.slots++; if (q.isCompetitiveValid) rr.validSlots++; }
+    void roleRows;
+  }
+  w2.flush();
+  const sha = crypto.createHash('sha256'); for (const f of w2.files) sha.update(f.sha256); const h = sha.digest('hex');
+  const prev = (ctx.db.prepare(`SELECT v FROM meta WHERE k='qualityHash'`).get() as any)?.v;
+  ctx.db.prepare(`INSERT INTO meta (k,v) VALUES ('qualityHash',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v`).run(h);
+  rep.qualityHash = h; rep.generatedAt = now();
+  fs.writeFileSync(path.join(ctx.store, 'manifests', 'quality.json'), JSON.stringify(rep, null, 1) + '\n');
+  ctx.log(`quality: ${rep.total} partidas · tiers ${JSON.stringify(rep.tiers)} · timeline ${JSON.stringify(rep.timelineSpec)}`);
+  return { ...rep, changed: h !== prev };
+}
+export function* qualityRows(ctx: Ctx): Generator<Quality> { const d = path.join(ctx.store, 'quality'); for (const f of fs.readdirSync(d).filter((x) => x.startsWith('quality-')).sort()) yield* readJsonl(path.join(d, f)); }
+
 // ---------- features (solo se recalcula si cambia FEATURE_VERSION o hay partidas nuevas) ----------
 export function buildFeatures(ctx: Ctx, opts: { force?: boolean } = {}) {
+  const qh = (ctx.db.prepare(`SELECT v FROM meta WHERE k='qualityHash'`).get() as any)?.v ?? null; const fh = (ctx.db.prepare(`SELECT v FROM meta WHERE k='featQualityHash'`).get() as any)?.v ?? null;
+  if (qh !== fh) opts = { ...opts, force: true };
   const pending = ctx.db.prepare(`SELECT COUNT(*) c FROM matches WHERE state='NORMALIZED' OR (state IN ('FEATURES_BUILT','AGGREGATED','VALIDATED') AND featVersion!=?)`).get(FEATURE_VERSION) as any;
   if (!pending.c && !opts.force) { ctx.log('features: nada que hacer (idempotente)'); return { matches: 0 }; }
-  const normDir = path.join(ctx.store, 'norm'); clearLayer(ctx.store, 'features'); clearLayer(ctx.store, 'core');
+  const normDir = path.join(ctx.store, 'norm'); clearLayer(ctx.store, 'features'); clearLayer(ctx.store, 'core'); clearLayer(ctx.store, 'reference');
+  const qmap = new Map<string, Quality>(); for (const q of qualityRows(ctx)) qmap.set(q.matchId, q);
   const parts = new Map<string, any[]>(); const frames = new Map<string, Map<string, any>>(); const matches = new Map<string, any>();
   const files = (pre: string) => fs.readdirSync(normDir).filter((f) => f.startsWith(pre + '-')).sort();
   for (const f of files('participants')) for (const p of readJsonl(path.join(normDir, f))) (parts.get(p.matchId) ?? parts.set(p.matchId, []).get(p.matchId)!).push(p);
   for (const f of files('matches')) for (const m of readJsonl(path.join(normDir, f))) matches.set(m.matchId, m);
   for (const f of files('timeline_frames')) for (const fr of readJsonl(path.join(normDir, f))) { if (!MINUTES.includes(fr.minute)) continue; (frames.get(fr.matchId) ?? frames.set(fr.matchId, new Map()).get(fr.matchId)!).set(`${fr.minute}|${fr.pid}`, fr); }
-  const ld = new ShardWriter(path.join(ctx.store, 'features'), 'lane_diffs'), core = new ShardWriter(path.join(ctx.store, 'core'), 'drafts');
+  const ld = new ShardWriter(path.join(ctx.store, 'features'), 'lane_diffs'), core = new ShardWriter(path.join(ctx.store, 'core'), 'drafts'), ref = new ShardWriter(path.join(ctx.store, 'reference'), 'drafts');
   let withLane = 0;
   for (const [id, ps] of [...parts.entries()].sort()) {
     const m = matches.get(id); if (!m) continue;
+    const q = qmap.get(id); if (!q) continue;
     const by = (team: number, role: string) => ps.find((p) => p.teamId === team && p.role === role);
-    core.write({ matchId: id, patch: m.patch, queueId: m.queueId, durationSec: m.durationSec, winTeam: m.winTeam, pickOrderAvailable: false,
+    const row = { matchId: id, patch: m.patch, queueId: m.queueId, durationSec: m.durationSec, winTeam: m.winTeam, pickOrderAvailable: false,
       blue: ['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'].map((r) => by(100, r)?.championId ?? null), red: ['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'].map((r) => by(200, r)?.championId ?? null),
-      players: ps.map((p) => ({ k: p.playerKey, r: p.role, t: p.teamId, c: p.championId, w: p.win })) });
+      players: ps.map((p) => ({ k: p.playerKey, r: p.role, t: p.teamId, c: p.championId, w: p.win })), tier: q.tier, timelineSpec: q.timelineCompleteness, bansStatus: q.bansStatus, qualityStatus: q.qualityStatus, exclusionReasons: q.exclusionReasons };
+    if (q.tier === 'B_REFERENCE') { ref.write(row); continue; }
+    if (!isMainEligible(q)) continue; // X_EXCLUDED: sólo queda en raw/norm/quality
+    core.write(row);
     const fr = frames.get(id); if (!fr) continue;
     for (const role of ['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT']) {
       const a = by(100, role), b = by(200, role); if (!a || !b) continue;
@@ -196,7 +274,8 @@ export function buildFeatures(ctx: Ctx, opts: { force?: boolean } = {}) {
       withLane++;
     }
   }
-  ld.flush(); core.flush();
+  ld.flush(); core.flush(); ref.flush();
+  ctx.db.prepare(`INSERT INTO meta (k,v) VALUES ('featQualityHash',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v`).run(qh ?? '');
   ctx.db.prepare(`UPDATE matches SET state='FEATURES_BUILT', featVersion=?, updated=? WHERE state IN ('NORMALIZED','FEATURES_BUILT','AGGREGATED','VALIDATED')`).run(FEATURE_VERSION, now());
   ctx.log(`features: ${matches.size} partidas · ${withLane} líneas con timeline`);
   return { matches: matches.size, withLane };
@@ -206,7 +285,7 @@ export function buildFeatures(ctx: Ctx, opts: { force?: boolean } = {}) {
 export function validate(ctx: Ctx) {
   const dir = path.join(ctx.store, 'norm'); const issues: Record<string, number> = {}; const bump = (k: string) => (issues[k] = (issues[k] ?? 0) + 1);
   const seen = new Set<string>(); const ms = new Map<string, any>(); const cov: Record<string, { present: number; total: number }> = {};
-  const track = (o: any, prefix: string) => { for (const [k, v] of Object.entries(o)) { const c = (cov[`${prefix}.${k}`] ??= { present: 0, total: 0 }); c.total++; if (v !== null && v !== undefined) c.present++; } };
+  const track = (o: any, prefix: string) => { for (const [k, v] of Object.entries(o)) { const c = (cov[`${prefix}.${k}`] ??= { present: 0, total: 0 }); c.total++; if (v !== null && v !== undefined && !(k === 'hasTimeline' && v === false)) c.present++; } };
   const files = (pre: string) => fs.readdirSync(dir).filter((f) => f.startsWith(pre + '-')).sort();
   for (const f of files('matches')) for (const m of readJsonl(path.join(dir, f))) { if (seen.has(m.matchId)) bump('duplicate_match'); seen.add(m.matchId); ms.set(m.matchId, m); track(m, 'matches');
     if (m.queueId !== 420) bump('queue_not_solo'); if (!m.patch) bump('patch_missing'); if (!(m.durationSec > 0 && m.durationSec < 7200)) bump('duration_impossible'); if (m.winTeam !== 100 && m.winTeam !== 200) bump('winner_missing'); }
@@ -230,12 +309,12 @@ export function validate(ctx: Ctx) {
 }
 export function manifest(ctx: Ctx) {
   const layers: Record<string, { file: string; bytes: number; sha256: string }[]> = {};
-  for (const l of ['raw', 'norm', 'features', 'core']) layers[l] = fs.readdirSync(path.join(ctx.store, l)).filter((f) => f.endsWith('.jsonl.gz')).sort().map((f) => { const b = fs.readFileSync(path.join(ctx.store, l, f)); return { file: f, bytes: b.length, sha256: sha256(b) }; });
+  for (const l of ['raw', 'norm', 'features', 'core', 'reference', 'quality']) layers[l] = fs.readdirSync(path.join(ctx.store, l)).filter((f) => f.endsWith('.jsonl.gz')).sort().map((f) => { const b = fs.readFileSync(path.join(ctx.store, l, f)); return { file: f, bytes: b.length, sha256: sha256(b) }; });
   const rowCount = (l: string, pre: string) => layers[l].filter((x) => x.file.startsWith(pre + '-')).reduce((a, x) => a + [...readJsonl(path.join(ctx.store, l, x.file))].length, 0);
-  const m = { schema: SCHEMA, generatedAt: now(), normVersion: NORM_VERSION, featureVersion: FEATURE_VERSION, rows: { matches: rowCount('norm', 'matches'), participants: rowCount('norm', 'participants'), bans: rowCount('norm', 'bans'), timeline_frames: rowCount('norm', 'timeline_frames'), timeline_events: rowCount('norm', 'timeline_events'), lane_diffs: rowCount('features', 'lane_diffs'), core_drafts: rowCount('core', 'drafts') }, layers,
+  const m = { schema: SCHEMA, generatedAt: now(), normVersion: NORM_VERSION, featureVersion: FEATURE_VERSION, rows: { matches: rowCount('norm', 'matches'), participants: rowCount('norm', 'participants'), bans: rowCount('norm', 'bans'), timeline_frames: rowCount('norm', 'timeline_frames'), timeline_events: rowCount('norm', 'timeline_events'), lane_diffs: rowCount('features', 'lane_diffs'), core_drafts: rowCount('core', 'drafts'), reference_drafts: rowCount('reference', 'drafts'), quality: rowCount('quality', 'quality') }, layers,
     datasetId: sha256(Object.values(layers).flat().map((x) => x.sha256).join('')).slice(0, 16) };
   fs.writeFileSync(path.join(ctx.store, 'manifests', 'manifest.json'), JSON.stringify(m, null, 1) + '\n');
   ctx.log(`manifest: dataset ${m.datasetId} · ${JSON.stringify(m.rows)}`);
   return m;
 }
-export function runAll(ctx: Ctx) { discover(ctx); attachTimelines(ctx); retryFailed(ctx); const n = normalize(ctx); const f = buildFeatures(ctx); const v = validate(ctx); const mf = manifest(ctx); return { n, f, v, mf }; }
+export function runAll(ctx: Ctx, fullDir = '') { discover(ctx); attachTimelines(ctx); importFullTimelines(ctx, fullDir); retryFailed(ctx); const n = normalize(ctx); const qq = quality(ctx); const f = buildFeatures(ctx); const v = validate(ctx); const mf = manifest(ctx); return { n, qq, f, v, mf }; }

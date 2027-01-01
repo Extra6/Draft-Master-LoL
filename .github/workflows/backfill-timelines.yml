@@ -1,0 +1,85 @@
+# Backfill distribuido y reanudable de timelines completos (Match-V5 /timeline) para las partidas que lo necesitan.
+# Un job por host regional (Riot limita la tasa por clave y por host, así que los 4 hosts avanzan en paralelo).
+# Requisito: secreto RIOT_API_KEY. Estado por partida en la rama research-data (timelines/state-<host>.jsonl); datos en el Release research-timelines.
+# Se re-despacha solo mientras queden partidas por recuperar (hasta max_iterations).
+name: Backfill de timelines
+on:
+  workflow_dispatch:
+    inputs:
+      max_minutes: { description: 'Minutos por job', default: '320' }
+      rps: { description: 'Solicitudes/seg por host (clave de desarrollo: 0.8)', default: '0.8' }
+      iteration: { description: 'Iteración actual', default: '1' }
+      max_iterations: { description: 'Máximo de re-despachos', default: '12' }
+permissions:
+  contents: write
+  actions: write
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        host: [americas, europe, asia, sea]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - name: Traer índice de calidad y estado desde research-data
+        run: |
+          git fetch origin research-data --depth=1
+          mkdir -p idx state out
+          git archive FETCH_HEAD quality | tar -x -C idx 2>/dev/null || true
+          git archive FETCH_HEAD timelines 2>/dev/null | tar -x -C state || true
+          ls idx/quality | wc -l
+          mkdir -p state/timelines
+      - name: Backfill
+        id: bf
+        env:
+          RIOT_API_KEY: ${{ secrets.RIOT_API_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set +e
+          npx tsx scripts/pipeline/backfill_timelines.ts --host ${{ matrix.host }} --index idx/quality --state-dir state/timelines --out-dir out --max-minutes ${{ inputs.max_minutes }} --rps ${{ inputs.rps }} | tee bf.log
+          code=$?
+          echo "exit=$code"
+          tail -1 bf.log > summary.json || true
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+      - name: Subir timelines al Release research-timelines
+        if: always()
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          gh release view research-timelines >/dev/null 2>&1 || gh release create research-timelines --title "Timelines completos (backfill)" --notes "Formato rico v3 (sin PII). Estado por partida en la rama research-data/timelines." --prerelease
+          for f in out/tlfull-*.jsonl.gz; do [ -f "$f" ] && gh release upload research-timelines "$f" --clobber; done; true
+      - name: Guardar estado en research-data
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for i in 1 2 3 4 5; do
+            git fetch origin research-data --depth=1
+            rm -rf wt; git worktree add wt FETCH_HEAD --detach
+            mkdir -p wt/timelines; cp state/timelines/state-${{ matrix.host }}.jsonl wt/timelines/ 2>/dev/null || true
+            (cd wt && git add -A && (git diff --cached --quiet && echo sin-cambios && exit 0; git commit -qm "Estado backfill timelines ${{ matrix.host }}" && git push origin HEAD:research-data)) && break
+            git worktree remove --force wt; sleep $((RANDOM % 15 + 5))
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'backfill-summary-${{ matrix.host }}', path: summary.json, if-no-files-found: ignore, retention-days: 30 }
+  continuar:
+    needs: backfill
+    if: ${{ always() && needs.backfill.result != 'cancelled' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { pattern: 'backfill-summary-*', path: s }
+        continue-on-error: true
+      - name: Re-despachar si quedan partidas
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          rem=0; for f in s/*/summary.json; do [ -f "$f" ] && rem=$((rem + $(node -p "JSON.parse(require('fs').readFileSync('$f','utf8')).remaining||0" 2>/dev/null || echo 0))); done
+          echo "pendientes: $rem"
+          it=${{ inputs.iteration }}; max=${{ inputs.max_iterations }}
+          if [ "$rem" -gt 0 ] && [ "$it" -lt "$max" ]; then
+            gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/workflows/backfill-timelines.yml/dispatches" -f ref=main -f "inputs[iteration]=$((it+1))" -f "inputs[max_iterations]=$max" -f "inputs[max_minutes]=${{ inputs.max_minutes }}" -f "inputs[rps]=${{ inputs.rps }}"
+          fi
