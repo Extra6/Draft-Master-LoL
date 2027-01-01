@@ -31,7 +31,7 @@ jobs:
             .cache/timeline
           key: ladder-${{ github.run_id }}
           restore-keys: ladder-
-      - name: Restaurar store de investigación (caché separada: no altera la versión de la caché ladder-*)
+      - name: Restaurar store de investigación (caché separada; no altera la versión de la caché ladder-*)
         uses: actions/cache/restore@v6
         with:
           path: .cache/research
