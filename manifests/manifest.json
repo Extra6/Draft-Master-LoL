@@ -1,0 +1,22 @@
+{
+ "schema": "draftmaster-research/1",
+ "generatedAt": "2027-01-01T01:15:41.348Z",
+ "normVersion": 1,
+ "featureVersion": 1,
+ "rows": {
+  "matches": 0,
+  "participants": 0,
+  "bans": 0,
+  "timeline_frames": 0,
+  "timeline_events": 0,
+  "lane_diffs": 0,
+  "core_drafts": 0
+ },
+ "layers": {
+  "raw": [],
+  "norm": [],
+  "features": [],
+  "core": []
+ },
+ "datasetId": "e3b0c44298fc1c14"
+}

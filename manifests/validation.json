@@ -1,0 +1,18 @@
+{
+ "schema": "draftmaster-research/1",
+ "generatedAt": "2027-01-01T01:15:41.347Z",
+ "normVersion": 1,
+ "featureVersion": 1,
+ "matches": 0,
+ "participants": 0,
+ "matchesWithTimeline": 0,
+ "timelineFrameRows": 0,
+ "states": {},
+ "issues": {},
+ "coverage": {},
+ "pickOrder": {
+  "available": 0,
+  "total": 0,
+  "note": "Match-V5 no expone el pick order; no se infiere de la posición de participantes."
+ }
+}

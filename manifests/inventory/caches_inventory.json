@@ -1,0 +1,145 @@
+{
+ "generatedAt": "2027-01-01T01:15:40.901Z",
+ "caches": [
+  {
+   "key": "ladder-52398658289",
+   "ref": "refs/heads/main",
+   "sizeBytes": 882569369,
+   "createdAt": "2026-12-29T03:14:36.860942Z",
+   "lastAccessedAt": "2026-12-29T03:14:36.860942Z"
+  },
+  {
+   "key": "node-cache-Linux-x64-npm-6ad4f87d4d32138affa400ba471665a9725d42ed5df54874dce51150f7095548",
+   "ref": "refs/heads/main",
+   "sizeBytes": 107465109,
+   "createdAt": "2026-12-22T05:06:53.081909Z",
+   "lastAccessedAt": "2026-12-29T01:58:10.152627Z"
+  },
+  {
+   "key": "ladder-50816685430",
+   "ref": "refs/heads/main",
+   "sizeBytes": 682590811,
+   "createdAt": "2026-12-21T18:44:13.915174Z",
+   "lastAccessedAt": "2026-12-28T22:25:29.509160Z"
+  },
+  {
+   "key": "node-cache-Linux-x64-npm-781e06f8d52dd558f86e64f52ee087c96c0d9d1024ec4f8e281c89b032b1a522",
+   "ref": "refs/heads/main",
+   "sizeBytes": 99414830,
+   "createdAt": "2026-12-07T02:43:31.615104Z",
+   "lastAccessedAt": "2026-12-28T21:27:31.975145Z"
+  },
+  {
+   "key": "ladder-48451888638",
+   "ref": "refs/heads/main",
+   "sizeBytes": 305371456,
+   "createdAt": "2026-12-10T02:10:01.051357Z",
+   "lastAccessedAt": "2026-12-25T21:32:53.907989Z"
+  },
+  {
+   "key": "node-cache-Windows-x64-npm-7748a784319bbedf53264a3c61209cc9e2a8a9810350b612b4519864861b16d3",
+   "ref": "refs/heads/refs/tags/companion-v0.2.5",
+   "sizeBytes": 176694489,
+   "createdAt": "2026-12-23T07:36:03.586811Z",
+   "lastAccessedAt": "2026-12-23T07:36:03.586811Z"
+  },
+  {
+   "key": "node-cache-Linux-x64-npm-7dd662d74703b9e9fd828196aa31a10b097a761e0513bb83083f7da059a824a4",
+   "ref": "refs/heads/main",
+   "sizeBytes": 115005867,
+   "createdAt": "2026-12-16T01:25:04.406447Z",
+   "lastAccessedAt": "2026-12-22T00:46:55.013842Z"
+  },
+  {
+   "key": "ladder-49724489191",
+   "ref": "refs/heads/main",
+   "sizeBytes": 464200237,
+   "createdAt": "2026-12-16T06:47:54.053113Z",
+   "lastAccessedAt": "2026-12-21T13:59:26.732387Z"
+  },
+  {
+   "key": "node-cache-Linux-x64-npm-e6f904dca34b127e337b9214718495df63ae1d3323174266a3a159f6119e41bf",
+   "ref": "refs/pull/7/merge",
+   "sizeBytes": 105621863,
+   "createdAt": "2026-12-20T17:11:04.594664Z",
+   "lastAccessedAt": "2026-12-20T17:11:04.594664Z"
+  },
+  {
+   "key": "node-cache-Windows-x64-npm-0b1b306ca60f8ae18c2d25cb085e503409eb2f7c7cd34bc0c9badab21001292e",
+   "ref": "refs/heads/refs/tags/companion-v0.2.4",
+   "sizeBytes": 194509064,
+   "createdAt": "2026-12-18T06:05:33.704820Z",
+   "lastAccessedAt": "2026-12-18T06:05:33.704820Z"
+  },
+  {
+   "key": "node-cache-Windows-x64-npm-0b1b306ca60f8ae18c2d25cb085e503409eb2f7c7cd34bc0c9badab21001292e",
+   "ref": "refs/heads/refs/tags/companion-v0.2.3",
+   "sizeBytes": 194558349,
+   "createdAt": "2026-12-18T05:14:47.726467Z",
+   "lastAccessedAt": "2026-12-18T05:14:47.726467Z"
+  },
+  {
+   "key": "node-cache-Windows-x64-npm-0b1b306ca60f8ae18c2d25cb085e503409eb2f7c7cd34bc0c9badab21001292e",
+   "ref": "refs/heads/refs/tags/companion-v0.2.2",
+   "sizeBytes": 194525013,
+   "createdAt": "2026-12-18T00:52:07.764521Z",
+   "lastAccessedAt": "2026-12-18T00:52:07.764521Z"
+  },
+  {
+   "key": "node-cache-Linux-x64-npm-301ed6202bd6c7f75b4bc7a01b9f3c4e70a6ce206eeb65d9a78ef943f0ebc755",
+   "ref": "refs/pull/3/merge",
+   "sizeBytes": 114915180,
+   "createdAt": "2026-12-16T05:22:51.575389Z",
+   "lastAccessedAt": "2026-12-16T06:46:30.813576Z"
+  },
+  {
+   "key": "ladder-49445186618",
+   "ref": "refs/heads/main",
+   "sizeBytes": 440077010,
+   "createdAt": "2026-12-15T03:24:11.973118Z",
+   "lastAccessedAt": "2026-12-16T05:13:02.124318Z"
+  },
+  {
+   "key": "node-cache-Linux-x64-npm-5ccb2c0624650a008a0dcd81b741e079e78120f0c89ce4f791a386ff99d2998f",
+   "ref": "refs/heads/main",
+   "sizeBytes": 115129647,
+   "createdAt": "2026-12-15T11:28:51.168719Z",
+   "lastAccessedAt": "2026-12-15T11:28:51.168719Z"
+  },
+  {
+   "key": "node-cache-Linux-x64-npm-1495a13bcccc1c31aa578142b07423482b84db29c9a5096312e2fe5d8aa62f92",
+   "ref": "refs/heads/main",
+   "sizeBytes": 94526444,
+   "createdAt": "2026-12-15T10:56:40.132198Z",
+   "lastAccessedAt": "2026-12-15T10:58:05.689695Z"
+  },
+  {
+   "key": "node-cache-Linux-x64-npm-74f2d05f09418fdcc0f05682d5cfb3440f1ceb53b6682c4f215dff75417abd88",
+   "ref": "refs/heads/main",
+   "sizeBytes": 99433081,
+   "createdAt": "2026-12-14T03:48:46.824665Z",
+   "lastAccessedAt": "2026-12-15T10:33:56.258161Z"
+  },
+  {
+   "key": "ladder-49426784486",
+   "ref": "refs/heads/main",
+   "sizeBytes": 437050983,
+   "createdAt": "2026-12-15T01:30:23.478332Z",
+   "lastAccessedAt": "2026-12-15T02:15:46.699475Z"
+  },
+  {
+   "key": "ladder-49333311743",
+   "ref": "refs/heads/main",
+   "sizeBytes": 427466961,
+   "createdAt": "2026-12-14T18:20:55.579306Z",
+   "lastAccessedAt": "2026-12-15T00:12:22.084881Z"
+  },
+  {
+   "key": "ladder-48928037055",
+   "ref": "refs/heads/main",
+   "sizeBytes": 378409259,
+   "createdAt": "2026-12-12T05:35:04.787450Z",
+   "lastAccessedAt": "2026-12-14T16:20:18.444561Z"
+  }
+ ]
+}
