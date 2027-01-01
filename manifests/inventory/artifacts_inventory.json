@@ -1,11 +1,66 @@
 {
- "generatedAt": "2027-01-01T01:15:40.581Z",
- "total": 181,
- "downloaded": 181,
+ "generatedAt": "2027-01-01T01:19:38.516Z",
+ "total": 182,
+ "downloaded": 182,
  "expired": 0,
  "fullMatchV5Files": 0,
  "uniqueMatchIdsMentioned": 9600,
  "artifacts": [
+  {
+   "id": 18371214949,
+   "name": "research-inventory",
+   "sizeBytes": 62461,
+   "createdAt": "2027-01-01T01:15:50Z",
+   "expiresAt": "2027-04-01T01:12:05Z",
+   "expired": false,
+   "run": {
+    "name": "Recuperar datos de investigación",
+    "event": "workflow_dispatch",
+    "createdAt": "2027-01-01T01:12:04Z",
+    "headSha": "0be50991e97d822b937024b9b09c6609d4229492",
+    "conclusion": "success",
+    "workflowId": 476243198
+   },
+   "runId": 53067373783,
+   "headBranch": "main",
+   "files": [
+    {
+     "path": "artifacts_inventory.json",
+     "bytes": 238484,
+     "sha256": "b0f89325824ca73ba8cfdb63461efca3c853685534a73d2b81122e45674b0ca8",
+     "kind": "json",
+     "matchIds": 0,
+     "topKeys": [
+      "generatedAt",
+      "total",
+      "downloaded",
+      "expired",
+      "fullMatchV5Files",
+      "uniqueMatchIdsMentioned",
+      "artifacts"
+     ]
+    },
+    {
+     "path": "caches_inventory.json",
+     "bytes": 4911,
+     "sha256": "fc7bdb9169e518c480f60f0ce5d681ce1dc4817b38eae0be808627d6a978be15",
+     "kind": "json",
+     "matchIds": 0,
+     "topKeys": [
+      "generatedAt",
+      "caches"
+     ]
+    },
+    {
+     "path": "recovered_match_ids.txt",
+     "bytes": 143015,
+     "sha256": "bc88ce809269751648460fc1a5e34cbe5be0ad7f893adeec9e712c6956139e78",
+     "kind": "text",
+     "matchIds": 9600
+    }
+   ],
+   "downloaded": true
+  },
   {
    "id": 17881391274,
    "name": "recommender-eval-shard-2",
