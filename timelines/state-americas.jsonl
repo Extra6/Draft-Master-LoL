@@ -41262,3 +41262,4 @@
 {"matchId":"LA1_1769160795","status":"TL_COMPLETE","attempts":1,"updated":"2027-01-02T09:35:46.704Z","runId":"53257935871","http":200}
 {"matchId":"LA2_1644218887","status":"TL_COMPLETE","attempts":1,"updated":"2027-01-02T09:35:48.096Z","runId":"53257935871","http":200}
 {"matchId":"NA1_5697775518","status":"TL_COMPLETE","attempts":1,"updated":"2027-01-02T09:35:49.373Z","runId":"53257935871","http":200}
+{"matchId":"BR1_3313078752","status":"TL_COMPLETE","attempts":2,"updated":"2027-01-02T11:08:35.416Z","runId":"53288805932","http":200}
