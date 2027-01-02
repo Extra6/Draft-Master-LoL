@@ -45,7 +45,7 @@ jobs:
           gh release download research-timelines --repo "$GITHUB_REPOSITORY" -p 'tlfull-*.jsonl.gz' -D .cache/research/tlfull-import 2>&1 | tail -3 || echo "sin release research-timelines todavía"
           ls .cache/research/tlfull-import | wc -l
       - name: Pipeline granular
-        env: { NODE_OPTIONS: --max-old-space-size=7168 }
+        env: { NODE_OPTIONS: --max-old-space-size=12288 }
         run: npx tsx scripts/pipeline/run.ts --store .cache/research --full-dir .cache/research/tlfull-import
       - name: Publicar dataset persistente (rama research-data + Release)
         env: { GH_TOKEN: '${{ github.token }}' }

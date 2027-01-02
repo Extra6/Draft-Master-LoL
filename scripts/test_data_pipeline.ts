@@ -30,7 +30,7 @@ const id1 = r.mf.datasetId;
 for (const layer of ['raw', 'norm', 'features', 'core']) for (const f of fs.readdirSync(path.join(S, layer)).filter((x) => x.endsWith('.gz'))) for (const row of readJsonl(path.join(S, layer, f))) { const s = JSON.stringify(row); assert.ok(!/puuid-secret|summonerName|riotIdGameName/.test(s), `PII en ${layer}/${f}`); }
 // diffs de línea: azul +40/min de oro de ventaja ⇒ a 10 min = 400
 const lane = [...readJsonl(path.join(S, 'features', fs.readdirSync(path.join(S, 'features'))[0]))];
-assert.ok(lane.length === 10 * 5 * 5, `lane_diffs=${lane.length}`); assert.equal(lane.find((x) => x.minute === 10)!.goldDiff, 400);
+assert.ok(lane.length === 8 * 5 * 5 /* solo timelines COMPLETOS; los snapshots compactos son referencia */, `lane_diffs=${lane.length}`); assert.equal(lane.find((x) => x.minute === 10)!.goldDiff, 400);
 
 // Idempotencia: segunda ejecución = 0 trabajo y mismo datasetId
 r = runAll(ctx); assert.equal(r.n.processed, 0, 'no reprocesa'); assert.equal(r.mf.datasetId, id1, 'dataset idéntico');

@@ -48,32 +48,34 @@ const ctx = openCtx(S, L, T, () => {});
 const r = runAll(ctx);
 const Q = new Map([...qualityRows(ctx)].map((q) => [q.matchId, q]));
 const reasons = (n: number) => Q.get(id(n))!.exclusionReasons;
-assert.equal(Q.get(id(0))!.tier, 'A_VALID'); assert.equal(Q.get(id(0))!.qualityStatus, 'VALID_FULL'); assert.ok(Q.get(id(0))!.isCompetitiveValidFull);
+assert.equal(Q.get(id(0))!.tier, 'A_VALID'); assert.equal(Q.get(id(0))!.qualityStatus, 'VALID_FULL'); assert.ok(Q.get(id(0))!.isCompetitiveValid);
 assert.equal(Q.get(id(0))!.bansStatus, 'BANS_SLOTS_FULL_SOME_EMPTY'); assert.equal(Q.get(id(0))!.bansReal, 9);
 assert.equal(Q.get(id(1))!.tier, 'B_REFERENCE'); assert.ok(reasons(1).includes('timeline_missing')); assert.equal(Q.get(id(1))!.qualityStatus, 'REFERENCE_NO_TIMELINE');
-assert.ok(reasons(2).includes('remake_early_surrender') && Q.get(id(2))!.tier === 'X_EXCLUDED');
-assert.ok(reasons(3).includes('participant_left_early_timePlayed') && Q.get(id(3))!.tier === 'X_EXCLUDED');
-assert.ok(reasons(4).includes('inactivity_evidence_timeline') && Q.get(id(4))!.tier === 'X_EXCLUDED', JSON.stringify(Q.get(id(4))));
+assert.ok(reasons(2).includes('remake_confirmed') && Q.get(id(2))!.exclusionCategories.includes('REMAKE_CONFIRMED') && Q.get(id(2))!.tier === 'X_EXCLUDED');
+assert.ok(reasons(3).includes('afk_timePlayed_below_duration') && Q.get(id(3))!.exclusionCategories.includes('ABANDON_OR_AFK_EVIDENCE') && Q.get(id(3))!.tier === 'X_EXCLUDED');
+assert.ok(reasons(4).includes('afk_timeline_inactivity') && Q.get(id(4))!.tier === 'X_EXCLUDED', JSON.stringify(Q.get(id(4))));
 assert.ok(reasons(5).includes('roles_ambiguous') && Q.get(id(5))!.tier === 'X_EXCLUDED');
 assert.ok(reasons(6).includes('winner_inconsistent') && Q.get(id(6))!.tier === 'X_EXCLUDED');
 assert.equal(Q.get(id(7))!.timelineCompleteness, 'PARTIAL'); assert.equal(Q.get(id(7))!.tier, 'B_REFERENCE'); assert.ok(Q.get(id(7))!.timelineNotes.some((n) => n.startsWith('truncated')), 'timeline truncado ≠ partida corta');
-assert.equal(Q.get(id(8))!.qualityStatus, 'VALID_SNAPSHOT'); assert.ok(Q.get(id(8))!.isCompetitiveValid && !Q.get(id(8))!.isCompetitiveValidFull);
+assert.equal(Q.get(id(8))!.qualityStatus, 'REFERENCE_SNAPSHOT', 'timeline compacto = referencia, NUNCA válido'); assert.ok(!Q.get(id(8))!.isCompetitiveValid && Q.get(id(8))!.tier === 'B_REFERENCE');
 assert.equal(Q.get(id(9))!.tier, 'B_REFERENCE', 'snapshot vacío en partida de 18 min: limitación del formato, recuperable con descarga completa'); assert.equal(Q.get(id(9))!.timelineRecoverable, true);
-assert.equal(Q.get(id(11))!.tier, 'X_EXCLUDED', 'partida < 15 min sin flag de remake: no se puede probar un final normal'); assert.ok(reasons(11).includes('short_game_unverified'));
+assert.equal(Q.get(id(11))!.tier, 'X_EXCLUDED', 'partida < 15 min sin flag de remake: no se puede probar un final normal'); assert.ok(reasons(11).includes('short_game_suspicious') && Q.get(id(11))!.exclusionCategories.includes('SHORT_GAME_SUSPICIOUS'));
 assert.equal(Q.get(id(10))!.timelineCompleteness, 'PARTIAL', 'xp=0 no se interpola'); assert.equal(Q.get(id(10))!.tier, 'B_REFERENCE');
-for (const q of Q.values()) assert.equal(q.validationVersion, 1);
+for (const q of Q.values()) assert.equal(q.validationVersion, 2);
+// remake sólo con flag+duración corta; flag en partida larga = causa NO demostrada
+{ const mm = { matchId: 'R', patch: '16.24', queueId: 420, durationSec: 1200, winTeam: 100, earlySurrender: true }; const q = assessMatch(mm, parts.map((p) => ({ ...p, role: ['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'][p.pid % 5] })), [], null); assert.ok(q.exclusionReasons.includes('early_surrender_long_game_unexplained') && !q.exclusionReasons.includes('remake_confirmed')); }
 
 // ---------- no contaminación: core/features ⊆ válidas; reference ⊆ B; exclusión consistente ----------
 const coreIds = new Set<string>(); for (const f of fs.readdirSync(path.join(S, 'core'))) for (const x of readJsonl(path.join(S, 'core', f))) coreIds.add(x.matchId);
 const refIds = new Set<string>(); for (const f of fs.readdirSync(path.join(S, 'reference'))) for (const x of readJsonl(path.join(S, 'reference', f))) refIds.add(x.matchId);
 const laneIds = new Set<string>(); for (const f of fs.readdirSync(path.join(S, 'features'))) for (const x of readJsonl(path.join(S, 'features', f))) laneIds.add(x.matchId);
-assert.deepEqual([...coreIds].sort(), [id(0), id(8)].sort(), 'core = sólo válidas');
-assert.deepEqual([...refIds].sort(), [id(1), id(7), id(9), id(10)].sort(), 'reference = sólo B');
+assert.deepEqual([...coreIds].sort(), [id(0)], 'core = sólo timeline COMPLETO y sin problemas');
+assert.deepEqual([...refIds].sort(), [id(1), id(7), id(8), id(9), id(10)].sort(), 'reference = sólo B (incluye snapshot compacto)');
 for (const x of laneIds) assert.ok(coreIds.has(x), `lane_diffs contaminado por ${x}`);
 for (const x of coreIds) assert.ok(!refIds.has(x));
-const eligible = loadEligibleCore(path.join(S, 'core')); assert.equal(eligible.length, 2); assert.equal(loadEligibleCore(path.join(S, 'core'), { fullOnly: true }).length, 1);
+const eligible = loadEligibleCore(path.join(S, 'core')); assert.equal(eligible.length, 1);
 assert.throws(() => loadEligibleCore(path.join(S, 'reference')), /Contaminación/, 'el cargador de entrenamiento rechaza filas no elegibles');
-assert.equal(r.qq.tiers.A_VALID, 2);
+assert.equal(r.qq.tiers.A_VALID, 1);
 // raw conserva todo (incluidas las excluidas)
 const rawIds = new Set<string>(); for (const f of fs.readdirSync(path.join(S, 'raw')).filter((x) => x.startsWith('matches-'))) for (const x of readJsonl(path.join(S, 'raw', f))) rawIds.add(x.matchId);
 assert.equal(rawIds.size, 12, 'raw histórico intacto');

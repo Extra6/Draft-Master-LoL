@@ -4,7 +4,7 @@
  * `isMainEligible` / `isFullEligible`. Nada aquí usa estadísticas finales para "adivinar" AFK: sólo evidencia de partida (timePlayed,
  * flags de rendición) y de timeline (progreso de xp/cs entre marcas, posiciones en frames completos).
  */
-export const VALIDATION_VERSION = 1;
+export const VALIDATION_VERSION = 2;
 export const TIMELINE_SPEC_VERSION = 1;
 export const SOLO_QUEUE = 420;
 export const MARKS_REQUIRED = [5, 10, 15] as const;
@@ -12,7 +12,8 @@ export const ROLE_ORDER = ['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'] as const;
 
 export type TimelineSpec = 'S2_FULL' | 'S1_SNAPSHOT' | 'PARTIAL' | 'NONE';
 export type BansStatus = 'BANS_COMPLETE_10' | 'BANS_SLOTS_FULL_SOME_EMPTY' | 'BANS_INCOMPLETE' | 'BANS_CORRUPT';
-export type QualityStatus = 'VALID_FULL' | 'VALID_SNAPSHOT' | 'REFERENCE_NO_TIMELINE' | 'REFERENCE_PARTIAL_TIMELINE' | 'EXCLUDED';
+export type QualityStatus = 'VALID_FULL' | 'REFERENCE_SNAPSHOT' | 'REFERENCE_NO_TIMELINE' | 'REFERENCE_PARTIAL_TIMELINE' | 'EXCLUDED';
+export type ExclusionCategory = 'REMAKE_CONFIRMED' | 'EARLY_SURRENDER_UNEXPLAINED' | 'SHORT_GAME_SUSPICIOUS' | 'ABANDON_OR_AFK_EVIDENCE' | 'ROLE_AMBIGUOUS' | 'DATA_CORRUPT' | 'TIMELINE_INCOMPLETE' | 'OTHER_INTEGRITY';
 
 export interface QMatch { matchId: string; patch: string | null; queueId: number | null; durationSec: number; winTeam: number | null; earlySurrender: boolean; surrender?: boolean | null }
 export interface QPart { pid: number; teamId: number; role: string | null; individualPosition?: string | null; championId: number; win: boolean; kills: number; deaths: number; assists: number; cs: number; goldEarned?: number; timePlayed?: number | null; teamEarlySurrendered?: boolean | null }
@@ -30,14 +31,15 @@ export interface QTimeline {
 }
 export interface Quality {
   matchId: string; patch: string | null; durationSec: number; validationVersion: number; timelineSpecVersion: number;
-  isCompetitiveValid: boolean; isCompetitiveValidFull: boolean; qualityStatus: QualityStatus; exclusionReasons: string[];
+  /** true SOLO si: timeline COMPLETO (S2_FULL: frames + eventos) y todos los controles superados. Un snapshot compacto NUNCA es válido. */
+  isCompetitiveValid: boolean; qualityStatus: QualityStatus; exclusionReasons: string[]; exclusionCategories: ExclusionCategory[]; exclusionNotes: string[];
   timelineCompleteness: TimelineSpec; timelineNotes: string[]; timelineRecoverable: boolean;
   bansStatus: BansStatus; bansSlots: number; bansReal: number; bansNotes: string[];
   tier: 'A_VALID' | 'B_REFERENCE' | 'X_EXCLUDED';
 }
-/** Elegibilidad del dataset competitivo principal (S1 o mejor) y de la cohorte con timeline completo (S2). */
-export const isMainEligible = (q: Pick<Quality, 'isCompetitiveValid'>) => q.isCompetitiveValid === true;
-export const isFullEligible = (q: Pick<Quality, 'isCompetitiveValidFull'>) => q.isCompetitiveValidFull === true;
+/** Elegibilidad del dataset competitivo principal: únicamente timeline COMPLETO (S2_FULL). */
+export const isMainEligible = (q: Pick<Quality, 'isCompetitiveValid' | 'timelineCompleteness'>) => q.isCompetitiveValid === true && q.timelineCompleteness === 'S2_FULL';
+const CATEGORY: Record<string, ExclusionCategory> = { remake_confirmed: 'REMAKE_CONFIRMED', early_surrender_long_game_unexplained: 'EARLY_SURRENDER_UNEXPLAINED', short_game_suspicious: 'SHORT_GAME_SUSPICIOUS', afk_timePlayed_below_duration: 'ABANDON_OR_AFK_EVIDENCE', afk_never_played: 'ABANDON_OR_AFK_EVIDENCE', afk_timeline_inactivity: 'ABANDON_OR_AFK_EVIDENCE', roles_ambiguous: 'ROLE_AMBIGUOUS', winner_missing: 'DATA_CORRUPT', winner_inconsistent: 'DATA_CORRUPT', participants_count: 'DATA_CORRUPT', invalid_champion: 'DATA_CORRUPT', duplicate_champion: 'DATA_CORRUPT', negative_values: 'DATA_CORRUPT', duration_impossible: 'DATA_CORRUPT', patch_missing: 'DATA_CORRUPT', queue_not_solo: 'OTHER_INTEGRITY', timeline_missing: 'TIMELINE_INCOMPLETE', timeline_partial: 'TIMELINE_INCOMPLETE', timeline_snapshot_only: 'TIMELINE_INCOMPLETE' };
 
 const EMPTY = (c: number) => !(c > 0);
 
@@ -111,6 +113,7 @@ export function assessTimeline(tl: QTimeline | null, m: QMatch, parts: QPart[]):
   if (tl.hasEvents) { cmp('kills'); cmp('deaths'); cmp('assists'); if (!tl.purchases || tl.purchases.some((n) => !(n > 0))) { notes.push('purchases_missing_for_some_participant'); bad = true; } }
   // AFK por posición: ≥ 5 frames consecutivos con la misma posición exacta (y sin ser el minuto 0) = sin movimiento
   for (let p = 0; p < 10; p++) { let run = 1, mx = 1; for (let i = 3; i < fr.length; i++) { const a = fr[i - 1].p[p], b = fr[i].p[p]; if (a && b && a[6] !== undefined && a[6] === b[6] && a[7] === b[7]) { run++; mx = Math.max(mx, run); } else run = 1; } if (mx >= 5) inactive.push(p + 1); }
+  for (let p = 0; p < 10; p++) { let run = 0, mx = 0; for (let i = 3; i < fr.length; i++) { const a = fr[i - 1].p[p], b = fr[i].p[p]; if (a && b && a[1] === b[1] && a[3] === b[3]) { run++; mx = Math.max(mx, run); } else run = 0; } if (mx >= 4 && !inactive.includes(p + 1)) inactive.push(p + 1); }
   return { spec: bad ? 'PARTIAL' : 'S2_FULL', notes: [...new Set(notes)], recoverable: bad, legitimatelyShortForMarks: !truncated && expectFrames < 15, inactive: [...new Set(inactive)] };
 }
 
@@ -122,10 +125,12 @@ export function assessMatch(m: QMatch, parts: QPart[], bans: QBan[], tl: QTimeli
   if (!(m.durationSec > 0) || m.durationSec >= 7200) add('duration_impossible');
   if (m.winTeam !== 100 && m.winTeam !== 200) add('winner_missing');
   if (parts.length !== 10) add('participants_count');
-  // remakes: sólo evidencia del propio registro (flag de early surrender / timePlayed de todos) — no sólo una duración
-  const early = m.earlySurrender || parts.some((p) => p.teamEarlySurrendered === true);
-  if (early) add('remake_early_surrender');
-  else if (m.durationSec < 900) add('short_game_unverified'); // sin flag de remake pero sin poder probar un final normal (rendición ≥15:00)
+  // remake: SOLO con el flag de early surrender y una duración compatible con la ventana de remake (< 5 min). Si el flag existe en una partida larga
+  // la causa NO está demostrada (no es remake): se excluye igualmente por prudencia pero con otra etiqueta. Una partida corta sin flag es sospechosa, no remake ni AFK.
+  const notes: string[] = [];
+  const flagged = m.earlySurrender || parts.some((p) => p.teamEarlySurrendered === true);
+  if (flagged) add(m.durationSec < 300 ? 'remake_confirmed' : 'early_surrender_long_game_unexplained');
+  else if (m.durationSec < 900) { add('short_game_suspicious'); notes.push(`surrender_flag=${m.surrender === true ? 'true' : m.surrender === false ? 'false' : 'unknown'}`); }
   // roles / integridad
   for (const t of [100, 200]) { const tp = parts.filter((p) => p.teamId === t); const roles = tp.map((p) => p.role); if (tp.length !== 5 || roles.some((r) => !r) || new Set(roles).size !== 5) add('roles_ambiguous'); }
   if (parts.some((p) => p.individualPosition === 'Invalid')) add('roles_ambiguous');
@@ -136,22 +141,23 @@ export function assessMatch(m: QMatch, parts: QPart[], bans: QBan[], tl: QTimeli
   if (parts.length === 10 && (wt.length !== 1 || (m.winTeam && wt[0] !== m.winTeam))) add('winner_inconsistent');
   // abandono (evidencia: tiempo jugado muy inferior a la partida). Margen de 60 s por granularidad/derrota anticipada
   const left = parts.filter((p) => typeof p.timePlayed === 'number' && p.timePlayed > 0 && p.timePlayed < m.durationSec - 60);
-  if (left.length) add('participant_left_early_timePlayed');
-  if (parts.some((p) => p.timePlayed === 0)) add('participant_never_played_timePlayed0');
+  if (left.length) add('afk_timePlayed_below_duration');
+  if (parts.some((p) => p.timePlayed === 0)) add('afk_never_played');
   // timeline
   const ta = assessTimeline(tl, m, parts);
-  if (ta.inactive.length && ta.spec !== 'NONE') add('inactivity_evidence_timeline');
+  if (ta.inactive.length && ta.spec !== 'NONE') add('afk_timeline_inactivity');
   const bn = assessBans(m, parts, bans);
   const integrity = why.length > 0;
-  let spec: TimelineSpec = ta.spec;
-  const hard = why.filter((r) => r !== 'timeline_partial' && r !== 'timeline_missing');
+  const spec: TimelineSpec = ta.spec;
+  const hard = why.filter((r) => !r.startsWith('timeline_'));
   if (!hard.length && spec === 'NONE') add('timeline_missing');
   if (!hard.length && spec === 'PARTIAL') add('timeline_partial');
-  const validCore = !hard.length && (spec === 'S1_SNAPSHOT' || spec === 'S2_FULL');
-  const status: QualityStatus = hard.length ? 'EXCLUDED' : spec === 'S2_FULL' ? 'VALID_FULL' : spec === 'S1_SNAPSHOT' ? 'VALID_SNAPSHOT' : spec === 'NONE' ? 'REFERENCE_NO_TIMELINE' : 'REFERENCE_PARTIAL_TIMELINE';
+  if (!hard.length && spec === 'S1_SNAPSHOT') add('timeline_snapshot_only'); // compacto: conservado como referencia, nunca como válido
+  const valid = !hard.length && spec === 'S2_FULL';
+  const status: QualityStatus = hard.length ? 'EXCLUDED' : spec === 'S2_FULL' ? 'VALID_FULL' : spec === 'S1_SNAPSHOT' ? 'REFERENCE_SNAPSHOT' : spec === 'NONE' ? 'REFERENCE_NO_TIMELINE' : 'REFERENCE_PARTIAL_TIMELINE';
   void integrity;
   return { matchId: m.matchId, patch: m.patch, durationSec: m.durationSec, validationVersion: VALIDATION_VERSION, timelineSpecVersion: TIMELINE_SPEC_VERSION,
-    isCompetitiveValid: validCore, isCompetitiveValidFull: validCore && spec === 'S2_FULL', qualityStatus: status, exclusionReasons: why,
+    isCompetitiveValid: valid, qualityStatus: status, exclusionReasons: why, exclusionCategories: [...new Set(why.map((r) => CATEGORY[r] ?? 'OTHER_INTEGRITY'))], exclusionNotes: notes,
     timelineCompleteness: spec, timelineNotes: ta.notes, timelineRecoverable: ta.recoverable, bansStatus: bn.status, bansSlots: bn.slots, bansReal: bn.real, bansNotes: bn.notes,
-    tier: validCore ? 'A_VALID' : hard.length ? 'X_EXCLUDED' : 'B_REFERENCE' };
+    tier: valid ? 'A_VALID' : hard.length ? 'X_EXCLUDED' : 'B_REFERENCE' };
 }

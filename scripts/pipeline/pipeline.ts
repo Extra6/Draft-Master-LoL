@@ -194,37 +194,48 @@ export function quality(ctx: Ctx) {
   for (const f of loadNorm(ctx, 'matches')) for (const m of readJsonl(f)) ms.set(m.matchId, { matchId: m.matchId, patch: m.patch, queueId: m.queueId, durationSec: m.durationSec, winTeam: m.winTeam, earlySurrender: !!m.earlySurrender, surrender: m.surrender ?? null });
   for (const f of loadNorm(ctx, 'participants')) for (const p of readJsonl(f)) (parts.get(p.matchId) ?? parts.set(p.matchId, []).get(p.matchId)!).push({ pid: p.pid, teamId: p.teamId, role: p.role, individualPosition: p.individualPosition, championId: p.championId, win: p.win, kills: p.kills, deaths: p.deaths, assists: p.assists, cs: p.cs, timePlayed: p.timePlayed, teamEarlySurrendered: p.teamEarlySurrendered ?? null });
   for (const f of loadNorm(ctx, 'bans')) for (const b of readJsonl(f)) (bans.get(b.matchId) ?? bans.set(b.matchId, []).get(b.matchId)!).push({ teamId: b.teamId, championId: b.championId, pickTurn: b.pickTurn });
-  // timelines por partida, reconstruidos desde las filas normalizadas (snapshot o full)
-  const snap = new Map<string, (number[] | null)[]>(); const full = new Map<string, Map<number, (number[] | null)[]>>(); const evs = new Map<string, any[]>();
+  // timelines por partida, reconstruidos desde las filas normalizadas (snapshot o full). Memoria acotada: frames completos como filas planas
+  // de números (11 por fila) y eventos reducidos en streaming a contadores (nunca se guardan los eventos).
+  const snap = new Map<string, (number[] | null)[]>(); const fullRows = new Map<string, number[]>();
+  const evc = new Map<string, { k: number[]; d: number[]; a: number[]; pu: number[]; n: number; end: number | null }>();
   for (const f of loadNorm(ctx, 'timeline_frames')) for (const r of readJsonl(f)) {
     if (r.source === 'snapshot') { const s = snap.get(r.matchId) ?? Array.from({ length: 10 }, () => null as number[] | null); snap.set(r.matchId, s); const row = (s[r.pid - 1] ??= []) as number[]; const j = [5, 10, 15, 20, 25].indexOf(r.minute); row[3 * j] = r.gold; row[3 * j + 1] = r.xp; row[3 * j + 2] = r.cs; }
-    else { const fm = full.get(r.matchId) ?? new Map(); full.set(r.matchId, fm); const fr = fm.get(r.ts) ?? Array.from({ length: 10 }, () => null as number[] | null); fm.set(r.ts, fr); fr[r.pid - 1] = [r.gold, r.xp ?? NaN, r.level ?? NaN, r.cs, r.jungleCs ?? NaN, r.dmgChamps ?? NaN, r.x ?? NaN, r.y ?? NaN, r.currentGold ?? NaN]; }
+    else { let a = fullRows.get(r.matchId); if (!a) fullRows.set(r.matchId, (a = [])); a.push(r.ts, r.pid, r.gold, r.xp ?? NaN, r.level ?? NaN, r.cs, r.jungleCs ?? NaN, r.dmgChamps ?? NaN, r.x ?? NaN, r.y ?? NaN, r.currentGold ?? NaN); }
   }
-  for (const f of loadNorm(ctx, 'timeline_events')) for (const e of readJsonl(f)) if (full.has(e.matchId)) (evs.get(e.matchId) ?? evs.set(e.matchId, []).get(e.matchId)!).push(e);
-  clearLayer(ctx.store, 'quality');
+  for (const f of loadNorm(ctx, 'timeline_events')) for (const e of readJsonl(f)) {
+    if (!fullRows.has(e.matchId)) continue;
+    let c = evc.get(e.matchId); if (!c) evc.set(e.matchId, (c = { k: Array(10).fill(0), d: Array(10).fill(0), a: Array(10).fill(0), pu: Array(10).fill(0), n: 0, end: null }));
+    c.n++;
+    if (e.type === 'CHAMPION_KILL') { if (e.killerId >= 1 && e.killerId <= 10) c.k[e.killerId - 1]++; if (e.victimId >= 1 && e.victimId <= 10) c.d[e.victimId - 1]++; for (const x of e.assists ?? []) if (x >= 1 && x <= 10) c.a[x - 1]++; }
+    else if (e.type === 'ITEM_PURCHASED' && e.participantId >= 1 && e.participantId <= 10) c.pu[e.participantId - 1]++;
+    else if (e.type === 'GAME_END') c.end = e.ts;
+  }
   const w2 = new ShardWriter(path.join(ctx.store, 'quality'), 'quality');
-  const rep: any = { validationVersion: VALIDATION_VERSION, total: 0, tiers: {} as Record<string, number>, status: {} as Record<string, number>, timelineSpec: {} as Record<string, number>, exclusionReasons: {} as Record<string, number>, bansStatus: {} as Record<string, number>, bansRealDist: {} as Record<string, number>, timelineNotes: {} as Record<string, number>, timelineRecoverable: 0, byPatch: {} as Record<string, any>, byRole: {} as Record<string, any> };
+  const rep: any = { validationVersion: VALIDATION_VERSION, total: 0, tiers: {} as Record<string, number>, status: {} as Record<string, number>, timelineSpec: {} as Record<string, number>, exclusionReasons: {} as Record<string, number>, exclusionCategories: {} as Record<string, number>, bansByPatch: {} as Record<string, any>, bansRealPerTeam: {} as Record<string, number>, bansDuplicateWithinTeam: 0, bansSameChampionBothTeams: 0, bans10Total: 0, bansStatus: {} as Record<string, number>, bansRealDist: {} as Record<string, number>, timelineNotes: {} as Record<string, number>, timelineRecoverable: 0, byPatch: {} as Record<string, any>, byRole: {} as Record<string, any> };
   const inc = (o: Record<string, number>, k: string) => (o[k] = (o[k] ?? 0) + 1);
   const tlOf = (id: string): QTimeline | null => {
-    const fm = full.get(id);
-    if (fm) {
-      const frames = [...fm.entries()].sort((a, b) => a[0] - b[0]).map(([t, p]) => ({ t, p }));
-      const rich: RichTimeline = { v: 3, matchId: id, frameInterval: frames.length > 1 ? frames[1].t - frames[0].t : 60000, frames, ev: (evs.get(id) ?? []).map((e) => ({ ...e })), pids: [] };
-      const c = countsFromRich(rich); return { kind: 'full', frames, frameInterval: rich.frameInterval, ...c };
+    const rows = fullRows.get(id);
+    if (rows) {
+      const byTs = new Map<number, (number[] | null)[]>();
+      for (let i = 0; i < rows.length; i += 11) { const ts = rows[i], pid = rows[i + 1]; let fr = byTs.get(ts); if (!fr) byTs.set(ts, (fr = Array.from({ length: 10 }, () => null as number[] | null))); fr[pid - 1] = [rows[i + 2], rows[i + 3], rows[i + 4], rows[i + 5], rows[i + 6], rows[i + 7], rows[i + 8], rows[i + 9], rows[i + 10]]; }
+      const frames = [...byTs.entries()].sort((a, b) => a[0] - b[0]).map(([t, p]) => ({ t, p }));
+      fullRows.delete(id); const c = evc.get(id); evc.delete(id);
+      return { kind: 'full', frames, frameInterval: frames.length > 1 ? frames[1].t - frames[0].t : 60000, kills: c?.k, deaths: c?.d, assists: c?.a, purchases: c?.pu, gameEndTs: c?.end ?? null, hasEvents: !!c && c.n > 0 };
     }
     if (snap.has(id)) return { kind: 'snapshot', s: snap.get(id)!.map((r) => (r && r.length === 15 && r.every((x) => x !== undefined) ? r : null)) };
     return null;
   };
-  const roleRows = new Map<string, number>();
+  const roleRows = new Map<string, number>(); const bans10Valid: string[] = [];
   for (const [id, m] of ms) {
     const ps = (parts.get(id) ?? []).sort((a, b) => a.pid - b.pid);
     // un snapshot compacto sin filas (null) existe pero está vacío: se evalúa como PARTIAL, no como ausente
     let tl = tlOf(id); if (!tl && ctx.db.prepare(`SELECT tlPath FROM matches WHERE matchId=?`).get(id)) { const r = ctx.db.prepare(`SELECT tlPath FROM matches WHERE matchId=?`).get(id) as any; if (r?.tlPath) tl = { kind: 'snapshot', s: [] }; }
     const q = assessMatch(m, ps, bans.get(id) ?? [], tl);
     w2.write(q); rep.total++;
-    inc(rep.tiers, q.tier); inc(rep.status, q.qualityStatus); inc(rep.timelineSpec, q.timelineCompleteness); inc(rep.bansStatus, q.bansStatus); inc(rep.bansRealDist, String(q.bansReal));
+    inc(rep.tiers, q.tier); for (const c of q.exclusionCategories) inc(rep.exclusionCategories, c);
+    { const bp = (rep.bansByPatch[m.patch ?? 'null'] ??= {}); inc(bp, q.bansStatus); const bs = bans.get(id) ?? []; for (const t of [100, 200]) { const k = `team${t}_real=${bs.filter((b) => b.teamId === t && b.championId > 0).length}`; inc(rep.bansRealPerTeam, k); } if (q.bansNotes.includes('duplicate_ban_within_team')) rep.bansDuplicateWithinTeam++; if (q.bansNotes.includes('same_champion_banned_by_both_teams')) rep.bansSameChampionBothTeams++; if (q.bansStatus === 'BANS_COMPLETE_10') { rep.bans10Total++; if (q.isCompetitiveValid) bans10Valid.push(id); } } inc(rep.status, q.qualityStatus); inc(rep.timelineSpec, q.timelineCompleteness); inc(rep.bansStatus, q.bansStatus); inc(rep.bansRealDist, String(q.bansReal));
     for (const r of q.exclusionReasons) inc(rep.exclusionReasons, r); for (const n of q.timelineNotes) inc(rep.timelineNotes, n.replace(/\d+/g, 'N')); if (q.timelineRecoverable) rep.timelineRecoverable++;
-    const pp = (rep.byPatch[m.patch ?? 'null'] ??= { total: 0, valid: 0, validFull: 0, snapshot: 0, partial: 0, none: 0 }); pp.total++; if (q.isCompetitiveValid) pp.valid++; if (q.isCompetitiveValidFull) pp.validFull++; if (q.timelineCompleteness === 'S1_SNAPSHOT') pp.snapshot++; else if (q.timelineCompleteness === 'PARTIAL') pp.partial++; else if (q.timelineCompleteness === 'NONE') pp.none++;
+    const pp = (rep.byPatch[m.patch ?? 'null'] ??= { total: 0, valid: 0, snapshot: 0, partial: 0, none: 0 }); pp.total++; if (q.isCompetitiveValid) pp.valid++; if (q.timelineCompleteness === 'S1_SNAPSHOT') pp.snapshot++; else if (q.timelineCompleteness === 'PARTIAL') pp.partial++; else if (q.timelineCompleteness === 'NONE') pp.none++;
     for (const p of ps) { const rr = (rep.byRole[p.role ?? 'null'] ??= { slots: 0, validSlots: 0 }); rr.slots++; if (q.isCompetitiveValid) rr.validSlots++; }
     void roleRows;
   }
@@ -232,7 +243,8 @@ export function quality(ctx: Ctx) {
   const sha = crypto.createHash('sha256'); for (const f of w2.files) sha.update(f.sha256); const h = sha.digest('hex');
   const prev = (ctx.db.prepare(`SELECT v FROM meta WHERE k='qualityHash'`).get() as any)?.v;
   ctx.db.prepare(`INSERT INTO meta (k,v) VALUES ('qualityHash',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v`).run(h);
-  rep.qualityHash = h; rep.generatedAt = now();
+  rep.qualityHash = h; rep.generatedAt = now(); rep.bans10Valid = bans10Valid.length;
+  fs.writeFileSync(path.join(ctx.store, 'manifests', 'cohort_bans_complete_10.json'), JSON.stringify({ criteria: 'partida con aval competitivo (tier A_VALID) y BANS_COMPLETE_10: 5 slots por equipo (pickTurn 1–5 / 6–10), los 10 con championId > 0, sin duplicados dentro del equipo y sin campeón baneado que haya sido elegido. Un campeón baneado por ambos equipos es legítimo.', validationVersion: VALIDATION_VERSION, n: bans10Valid.length, matchIds: bans10Valid }) + '\n');
   fs.writeFileSync(path.join(ctx.store, 'manifests', 'quality.json'), JSON.stringify(rep, null, 1) + '\n');
   ctx.log(`quality: ${rep.total} partidas · tiers ${JSON.stringify(rep.tiers)} · timeline ${JSON.stringify(rep.timelineSpec)}`);
   return { ...rep, changed: h !== prev };
