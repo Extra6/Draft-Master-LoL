@@ -1,3 +1,5 @@
+> **PRELIMINAR / SUPERADO.** Esta tabla se calculó sobre 112,329 partidas SIN filtros de calidad (incluye remakes, abandonos, sin timeline) y con IC por partida (asumen independencia). No es resultado final. La evaluación vigente es `scripts/research/eval_models.ts` (sólo dataset competitivo válido, IC por clúster de jugador); se publicará aquí cuando el backfill de timelines termine.
+
 # Comparación temporal de modelos de draft (datos reales)
 
 Fuente: dataset granular (`research-data`, capa core): 112,329 partidas utilizables (16.22: 5,292; 16.23: 39,533; 16.24: 67,504).
