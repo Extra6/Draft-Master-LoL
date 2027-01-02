@@ -14,12 +14,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with: { node-version: 26, cache: npm }
       - run: npm ci --no-audit --no-fund
       - name: Restaurar caché de partidas
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: |
             .cache/ladder
@@ -35,7 +35,7 @@ jobs:
         run: |
           set -o pipefail
           npx tsx scripts/analyze_role_signal.ts --dir .cache/ladder --holdout-dir .cache/holdout --max "$MAXM" --json role_signal.json | tee role_signal.txt
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: role-signal
