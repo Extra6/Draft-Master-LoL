@@ -849,10 +849,13 @@ try {
     for (let i = 0; i < 80 && same < need; i++) { m = await measure(); same = prev && m && prev.sh === m.sh && prev.ch === m.ch ? same + 1 : 0; prev = m; await sleep(300); }
     return m;
   };
-  for (const [name, q, ready] of [['draft', '?overlay=1', ['overlay-picks']], ['build', '?overlay=1&build=1', ['overlay-build', 'overlay-items', 'overlay-runes', 'overlay-board', 'overlay-teams', 'overlay-allies']], ['idle', '?overlay=1&idle=1', ['overlay-welcome']], ['postgame', '?overlay=1&postgame=1', ['overlay-postgame']]]) {
+  for (const [name, q, ready] of [['draft', '?overlay=1', ['overlay-picks', 'overlay-rec']], ['build', '?overlay=1&build=1', ['overlay-build', 'overlay-items', 'overlay-runes', 'overlay-board', 'overlay-teams', 'overlay-allies']], ['idle', '?overlay=1&idle=1', ['overlay-welcome']], ['postgame', '?overlay=1&postgame=1', ['overlay-postgame']]]) {
     await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/${q}` });
     // build: el tablero con retratos llega 1,5–2,5 s después del contenedor (medido: 702→1016 px, también sin carga); ventana de estabilidad mayor.
     res[name] = await measureSettled(ready, name === 'build' ? 4000 : 900);
+    // Draft: el rediseño de tarjetas (9074b65) lo hace una lista vertical desplazable (como build). Se exige que el tablero y la primera fila de picks
+    // queden completamente visibles SIN desplazar (lo que el usuario necesita en el momento de elegir) y que no haya desborde horizontal.
+    if (name === 'draft') res.draftFirstRow = JSON.parse(await ev(`(() => { const root = document.querySelector('[data-testid="overlay-root"] .overflow-y-auto'); const tiles = [...document.querySelectorAll('[data-testid="overlay-recs"] [data-testid="overlay-rec"]')]; const board = document.querySelector('[data-testid="overlay-board"]'); if (!root || !tiles.length || !board) return 'null'; const top = root.getBoundingClientRect().top; const y = tiles[0].getBoundingClientRect(); const row = tiles.filter((t) => Math.abs(t.getBoundingClientRect().top - y.top) < 4); const bottom = Math.max(...row.map((t) => t.getBoundingClientRect().bottom)) - top; return JSON.stringify({ boardTop: board.getBoundingClientRect().top - top, firstRowBottom: Math.round(bottom), ch: root.clientHeight }); })()`));
   }
   for (const tabId of ['phases', 'deaths', 'patterns']) {
     await click(`document.querySelector('[data-testid="postgame-tab-${tabId}"]')`);
@@ -869,8 +872,8 @@ try {
   // La pestaña Build en champ select compone tablero del draft + build (SECTION overlay-board encima de overlay-build): se desplaza en vertical
   // por diseño (contenedor overflow-y-auto), igual que el dashboard ancho; lo que se exige ahí es que no haya desborde horizontal y que el
   // contenido sea alcanzable. Las demás vistas (ya estables) deben entrar sin scroll.
-  const bad = Object.entries(res).filter(([k, m]) => !m || (k === 'build' ? m.sw > m.cw + 2 : m.sh > m.ch + 2)).map(([k]) => k);
-  step('28c. Pre y post partida entran sin scroll (draft, bienvenida, post-partida y sus pestañas; build: solo scroll vertical, sin desborde horizontal)', bad.length === 0, JSON.stringify(res));
+  const bad = Object.entries(res).filter(([k, m]) => !m || (k === 'draftFirstRow' ? m.firstRowBottom > m.ch : (k === 'build' || k === 'draft') ? m.sw > m.cw + 2 : m.sh > m.ch + 2)).map(([k]) => k);
+  step('28c. Pre y post partida: bienvenida y post-partida sin scroll; draft: primera fila de picks visible sin scroll; draft y build: sin desborde horizontal', bad.length === 0, JSON.stringify(res));
   await send('Emulation.clearDeviceMetricsOverride');
 } catch (e) { step('28c. Sin scroll pre/post partida', false, e.message); }
 
