@@ -258,7 +258,7 @@ export function buildFeatures(ctx: Ctx, opts: { force?: boolean } = {}) {
     const m = matches.get(id); if (!m) continue;
     const q = qmap.get(id); if (!q) continue;
     const by = (team: number, role: string) => ps.find((p) => p.teamId === team && p.role === role);
-    const row = { matchId: id, patch: m.patch, queueId: m.queueId, durationSec: m.durationSec, winTeam: m.winTeam, pickOrderAvailable: false,
+    const row = { matchId: id, patch: m.patch, gameStart: m.gameStart ?? null, queueId: m.queueId, durationSec: m.durationSec, winTeam: m.winTeam, pickOrderAvailable: false,
       blue: ['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'].map((r) => by(100, r)?.championId ?? null), red: ['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'].map((r) => by(200, r)?.championId ?? null),
       players: ps.map((p) => ({ k: p.playerKey, r: p.role, t: p.teamId, c: p.championId, w: p.win })), tier: q.tier, timelineSpec: q.timelineCompleteness, bansStatus: q.bansStatus, qualityStatus: q.qualityStatus, exclusionReasons: q.exclusionReasons };
     if (q.tier === 'B_REFERENCE') { ref.write(row); continue; }

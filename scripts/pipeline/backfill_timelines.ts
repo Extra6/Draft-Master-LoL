@@ -40,7 +40,7 @@ export async function backfill(o: BackfillOpts) {
     const rec = (status: TLStatus, extra: Partial<TLState> = {}, t: RichTimeline | null = null) => { counts[status] = (counts[status] ?? 0) + 1; o.onRecord({ matchId: c.matchId, status, attempts, updated: new Date(now()).toISOString(), runId: o.runId, ...extra }, t); };
     let res: Response | null = null; let err = '';
     for (let a = 0; a < 4; a++) {
-      try { res = await o.fetchFn(`https://${o.host}.api.riotgames.com/lol/match/v5/matches/${encodeURIComponent(c.matchId)}/timeline`, { headers: { 'X-Riot-Token': o.apiKey } }); } catch (e) { err = String((e as Error).message); res = null; await sleep(1500 * (a + 1)); continue; }
+      try { res = await o.fetchFn(`https://${o.host}.api.riotgames.com/lol/match/v5/matches/${encodeURIComponent(c.matchId)}/timeline`, { headers: { 'X-Riot-Token': o.apiKey }, signal: AbortSignal.timeout(45_000) }); } catch (e) { err = String((e as Error).message); res = null; await sleep(1500 * (a + 1)); continue; }
       const lim = res.headers.get('x-app-rate-limit'); if (lim && a === 0 && fetched === 1) { const safe = Math.min(...lim.split(',').map((x) => { const [n, w] = x.split(':').map(Number); return n / w; })) * 0.9; if (Number.isFinite(safe) && safe > 0) rps = Math.min(o.rps > 0 ? Math.max(o.rps, safe) : safe, safe); }
       if (res.status === 429) { const ra = Number(res.headers.get('retry-after')) || 10; await sleep(Math.min(125, ra) * 1000 + 250); res = null; err = '429'; continue; }
       if (res.status >= 500) { await sleep(1500 * (a + 1)); err = String(res.status); res = null; continue; }

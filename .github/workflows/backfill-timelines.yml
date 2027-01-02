@@ -6,7 +6,7 @@ name: Backfill de timelines
 on:
   workflow_dispatch:
     inputs:
-      max_minutes: { description: 'Minutos por job', default: '320' }
+      max_minutes: { description: 'Minutos por job', default: '300' }
       rps: { description: 'Solicitudes/seg por host (clave de desarrollo: 0.8)', default: '0.8' }
       iteration: { description: 'Iteración actual', default: '1' }
       max_iterations: { description: 'Máximo de re-despachos', default: '12' }
@@ -36,6 +36,7 @@ jobs:
           mkdir -p state/timelines
       - name: Backfill
         id: bf
+        timeout-minutes: 335
         env:
           RIOT_API_KEY: ${{ secrets.RIOT_API_KEY }}
           GH_TOKEN: ${{ github.token }}

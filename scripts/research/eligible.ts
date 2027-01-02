@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
-export interface CoreRow { matchId: string; patch: string; winTeam: number; blue: number[]; red: number[]; players: { k: string; r: string; t: number; c: number; w: boolean }[]; tier: string; timelineSpec: string; bansStatus: string; qualityStatus: string; durationSec: number }
+export interface CoreRow { matchId: string; patch: string; winTeam: number; blue: number[]; red: number[]; players: { k: string; r: string; t: number; c: number; w: boolean }[]; tier: string; timelineSpec: string; bansStatus: string; qualityStatus: string; durationSec: number; gameStart: number | null }
 export function loadEligibleCore(dir: string, opts: { fullOnly?: boolean } = {}): CoreRow[] {
   const out: CoreRow[] = [];
   for (const f of fs.readdirSync(dir).filter((x) => x.startsWith('drafts-') && x.endsWith('.jsonl.gz')).sort()) for (const l of zlib.gunzipSync(fs.readFileSync(path.join(dir, f))).toString().split('\n')) {
