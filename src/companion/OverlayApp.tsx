@@ -14,6 +14,7 @@ import { loadBtArtifactOnce } from '../utils/btArtifactLoader';
 
 loadBtArtifactOnce();
 import { getBuilderRecommendationsDeterministic } from '../engines/autonomousDraftEngine';
+import { getChampionRoleProfile } from '../utils/championRoles';
 import { companionDraftCacheKey, mapLcuSession, type CompanionState, type LcuSession } from './lcuMapper';
 import { UpdateBanner, UpdateSettingsRow, useUpdateState, type UpdateApi } from './updateState';
 import { OverlayWinProbCard } from './OverlayWinProb';
@@ -584,7 +585,18 @@ export default function OverlayApp() {
   const streakDemo = demoParams.get('streakdemo') === '1';
   const streak = useMemo<SessionStats>(() => (streakDemo
     ? { games: 5, wins: 2, losses: 3, lossStreak: 3, hours: 2.4, lastGameAt: 1 } : sessionStats(profile.recent)), [profile, streakDemo]);
-  const state: CompanionState | null = useMemo(() => (session ? mapLcuSession(session, keyMap) : null), [session, keyMap]);
+  const lcuState: CompanionState | null = useMemo(() => (session ? mapLcuSession(session, keyMap) : null), [session, keyMap]);
+  // Sin posición asignada por el cliente (normal/blind, Swiftplay, roles sin confirmar) no había recomendaciones. Respaldo: rol elegido a mano o, si no,
+  // el rol habitual del campeón que el usuario tiene en hover/bloqueado.
+  const [manualRole, setManualRole] = useState<Role | null>(null);
+  const state: CompanionState | null = useMemo(() => {
+    if (!lcuState || lcuState.myRole) return lcuState;
+    const mine = lcuState.allies.find((a) => a.isMe);
+    const cid = mine?.championId ?? lcuState.myHoverChampionId ?? mine?.intentChampionId ?? null;
+    const inferred = cid ? (getChampionRoleProfile(cid).plausibleRoles[0] ?? null) : null;
+    const role = manualRole ?? inferred;
+    return role ? { ...lcuState, myRole: role, roleSource: manualRole ? 'manual' : 'inferred' } : lcuState;
+  }, [lcuState, manualRole]);
   const byId = useMemo(() => new Map(champions.map((c) => [c.id.toLowerCase(), c])), [champions]);
   const champ = useCallback((id: string | null | undefined) => (id ? byId.get(id.toLowerCase()) : undefined), [byId]);
 
@@ -958,7 +970,7 @@ export default function OverlayApp() {
           <div className="flex items-center justify-between text-[12px] text-lo-silver" data-testid="overlay-status">
             {state && !game ? (
               <div className="inline-flex gap-1 rounded-xl border border-white/10 bg-white/[0.04] p-1" role="tablist">
-                {(['draft', 'vs', 'build'] as const).map((k) => <button key={k} type="button" role="tab" data-testid={`overlay-tab-${k}`} aria-selected={k === activeTab} disabled={k === 'build' && !buildChamp} onClick={() => setTab(k)} className={`px-4 py-1.5 rounded-lg text-[11px] font-semibold uppercase tracking-wide transition disabled:opacity-30 ${k === activeTab ? 'bg-lo-gold text-[#14131f] shadow' : 'text-lo-silver hover:text-lo-beige'}`}>{t(`ovl.tab.${k}` as TranslationKey)}</button>)}
+                {((wide && state.myRole) ? (['draft', 'build'] as const) : (['draft', 'vs', 'build'] as const)).map((k) => <button key={k} type="button" role="tab" data-testid={`overlay-tab-${k}`} aria-selected={k === activeTab} disabled={k === 'build' && !buildChamp} onClick={() => setTab(k)} className={`px-4 py-1.5 rounded-lg text-[11px] font-semibold uppercase tracking-wide transition disabled:opacity-30 ${k === activeTab ? 'bg-lo-gold text-[#14131f] shadow' : 'text-lo-silver hover:text-lo-beige'}`}>{t(`ovl.tab.${k}` as TranslationKey)}</button>)}
               </div>
             ) : game && game.enemies.length > 0 ? (
               <div className="inline-flex gap-1 rounded-xl border border-white/10 bg-white/[0.04] p-1" role="tablist">
@@ -1024,6 +1036,16 @@ export default function OverlayApp() {
             <>
               <Card testid="overlay-board" className="!p-4">
                 <div role="status" aria-live="polite" data-testid="overlay-turn" className={`mb-4 inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-[13px] font-semibold ${state.myTurn ? 'bg-lo-gold/20 text-lo-goldtext ring-1 ring-lo-gold/40' : 'bg-white/[0.05] text-lo-silver'}`}><span aria-hidden className="h-2 w-2 rounded-full bg-current" />{turnText}</div>
+                {state.roleSource !== 'lcu' && (
+                  <div data-testid="overlay-role-picker" className="mb-3 flex flex-wrap items-center gap-1.5" role="group" aria-label={t('ovl.role.pickLabel')}>
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-lo-silver/70">{t('ovl.role.pickLabel')}</span>
+                    {(['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'] as const).map((r) => (
+                      <button key={r} type="button" data-testid={`overlay-role-${r}`} aria-pressed={state.myRole === r} onClick={() => setManualRole(manualRole === r ? null : r)}
+                        className={`rounded-lg border px-2 py-0.5 text-[10px] font-semibold uppercase focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lo-gold ${state.myRole === r ? 'border-lo-gold bg-lo-gold/15 text-lo-goldtext' : 'border-white/15 text-lo-silver hover:text-lo-beige'}`}>{roleLabel(r, t, 'upper')}</button>
+                    ))}
+                    {state.roleSource === 'inferred' && <span className="text-[9px] text-amber-300/80">{t('ovl.role.inferred')}</span>}
+                  </div>
+                )}
                 <div className="grid items-start gap-4" style={{ gridTemplateColumns: wide ? 'minmax(0,1fr) auto minmax(0,1fr)' : 'minmax(0,1fr)' }} data-testid="overlay-teams">
                   <div className="min-w-0">
                     <div className={`mb-2 text-[10px] font-semibold uppercase tracking-wider text-sky-300/90 ${wide ? 'text-right' : ''}`}>{t('ovl.dash.myTeam')}</div>

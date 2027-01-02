@@ -1,20 +1,27 @@
 version: 2
+# Revisión de dependencias cada dos semanas (días 1 y 15 de cada mes, 06:00 UTC). Cubre npm (raíz y desktop) y las GitHub Actions usadas en los workflows.
+# Dependabot NO actualiza la versión de Node de los workflows (node-version): esa se revisa a mano, ver AGENTS.md.
 updates:
   - package-ecosystem: npm
     directory: "/"
-    schedule: { interval: weekly, day: monday }
-    open-pull-requests-limit: 3
+    schedule: { interval: cron, cronjob: "0 6 1,15 * *", timezone: "UTC" }
+    open-pull-requests-limit: 5
     groups:
-      minor-patch:
+      all-npm:
+        patterns: ["*"]
         update-types: [minor, patch]
   - package-ecosystem: npm
     directory: "/desktop"
-    schedule: { interval: weekly, day: monday }
-    open-pull-requests-limit: 3
+    schedule: { interval: cron, cronjob: "0 6 1,15 * *", timezone: "UTC" }
+    open-pull-requests-limit: 5
     groups:
-      minor-patch:
+      all-npm:
+        patterns: ["*"]
         update-types: [minor, patch]
   - package-ecosystem: github-actions
     directory: "/"
-    schedule: { interval: weekly, day: monday }
-    open-pull-requests-limit: 2
+    schedule: { interval: cron, cronjob: "0 6 1,15 * *", timezone: "UTC" }
+    open-pull-requests-limit: 5
+    groups:
+      all-actions:
+        patterns: ["*"]

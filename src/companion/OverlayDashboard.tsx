@@ -224,9 +224,6 @@ const OverlayDashboard = memo(function OverlayDashboard({ state, champ, recs, ba
         <Panel title={t('ovl.dash.synergy')} testid="dash-synergy">
           <ul className="space-y-1">{insight?.synergy.length ? insight.synergy.map((s) => <PairRow key={s.id} c={champ(s.id)} me={champ(focusId)} v={s} sub={s.role ? roleLabel(s.role, t, 'upper') : undefined} />) : <li className="text-[11px] text-lo-silver">{dash}</li>}</ul>
         </Panel>
-        <Panel title={t('ovl.dash.counter')} testid="dash-counter">
-          <ul className="space-y-1">{insight?.counter.length ? insight.counter.map((s) => <PairRow key={s.id} c={champ(s.id)} me={champ(focusId)} v={s} enemy />) : <li className="text-[11px] text-lo-silver">{dash}</li>}</ul>
-        </Panel>
         <Panel title={enemyFocus ? t('ovl.dash.duel', { n: champ(enemyFocus)?.name ?? enemyFocus }) : t('ovl.dash.duelPick')} testid="dash-duel">
           {!coach ? <p className="text-[11px] text-lo-silver">{t('ovl.dash.duelHelp')}</p> : (
             <div className="space-y-1 text-[11px]">

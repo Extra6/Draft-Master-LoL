@@ -72,6 +72,12 @@ export interface CompanionState {
   enemyPickCount: number;
   /** Inferencia estadística de rol rival (MLE / marginal sobre permutaciones con ladderRolePopularity). Nunca marca `isAssigned: true`. */
   inferredEnemyRoles?: InferredEnemyRole[];
+  /** El usuario ya bloqueó su pick (acción de pick completada). Sin acciones de pick propias en la sesión, se asume bloqueado si hay campeón. */
+  myPickLocked?: boolean;
+  /** Campeón que el usuario tiene en hover / sin bloquear. El motor NO lo ve en su slot: las recomendaciones siguen calculándose como si el slot estuviera libre. */
+  myHoverChampionId?: string | null;
+  /** De dónde sale `myRole`: 'lcu' (posición asignada), 'inferred' (deducido del campeón) o 'manual' (elegido por el usuario). */
+  roleSource?: 'lcu' | 'inferred' | 'manual' | null;
 }
 
 const ROLES: Role[] = ['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'];
@@ -307,6 +313,18 @@ export function mapLcuSession(
     : inProgress.find((a) => a.actorCellId === localCell && (a.type === 'ban' || a.type === 'pick'));
   const myTurn: 'BAN' | 'PICK' | null = mine ? (mine.type === 'ban' ? 'BAN' : 'PICK') : null;
 
+  // --- Hover propio: un campeón seleccionado pero NO bloqueado no es un pick. Si ocupara el slot, el motor lo trataría como ya elegido
+  // (lo excluiría del pool y cambiaría el contexto de composición) y las recomendaciones dejarían de reflejar las alternativas.
+  const meView = allies.find((a) => a.isMe);
+  const myPickActions = flat.filter((a) => a.type === 'pick' && a.actorCellId === localCell);
+  const myPickLocked = myPickActions.length > 0 ? myPickActions.some((a) => a.completed) : !!meView?.championId;
+  const hoverFromAction = idOf(myPickActions.find((a) => !a.completed && a.championId)?.championId, dynamicKeyMap);
+  const myHoverChampionId = myPickLocked ? null : (meView?.championId ?? hoverFromAction ?? meView?.intentChampionId ?? null);
+  if (!myPickLocked) {
+    const mySlot = allySlots.find((sl) => sl.actor === 'USER');
+    if (mySlot) mySlot.championId = null;
+  }
+
   const completedCount = flat.filter((a) => a.completed && (a.type === 'ban' || a.type === 'pick')).length;
   const draft: DraftState = {
     bluePicks: mySide === 'BLUE' ? allySlots : enemySlots,
@@ -332,6 +350,9 @@ export function mapLcuSession(
     enemyPickedIds,
     enemyPickCount: enemyPickedIds.length,
     inferredEnemyRoles,
+    myPickLocked,
+    myHoverChampionId,
+    roleSource: me?.role ? 'lcu' : null,
   };
 }
 

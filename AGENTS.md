@@ -21,3 +21,7 @@ Aplica a cualquier cambio en `src/engines/`, puntajes, pesos, migraciones a `Can
 8. **Correcciones sin mejora de métricas:** si una milestone no mejora las métricas pero resuelve un bug mecánico o arquitectónico necesario, documentar la justificación y no atribuirle mejora predictiva. Esto no habilita justificar a posteriori cualquier regresión.
 
 **Puntos de decisión:** después de M6 y después de M8, evaluar si la migración aporta algo medible o verificable (consistencia, bugs eliminados). Si tras varias migraciones no hay beneficio medible ni funcional, detener la migración y volver a la investigación de señales. El objetivo no es completar milestones: es que DraftMaster decida mejor el draft, explique bien por qué y sea útil durante la partida.
+
+## Mantenimiento de dependencias
+- Dependabot revisa npm (raíz y `desktop/`) y las GitHub Actions cada dos semanas (días 1 y 15, `.github/dependabot.yml`), agrupando los PRs. Revisar y mergear esos PRs.
+- Dependabot no actualiza `node-version` de los workflows ni `engines`: al salir una versión LTS nueva de Node, cambiar `node-version` en `.github/workflows/*.yml` y `engines.node` en `package.json` (y su copia en `package-lock.json`), probando con CI antes.
