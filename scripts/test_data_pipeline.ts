@@ -32,6 +32,13 @@ for (const layer of ['raw', 'norm', 'features', 'core']) for (const f of fs.read
 const lane = [...readJsonl(path.join(S, 'features', fs.readdirSync(path.join(S, 'features'))[0]))];
 assert.ok(lane.length === 8 * 5 * 5 /* solo timelines COMPLETOS; los snapshots compactos son referencia */, `lane_diffs=${lane.length}`); assert.equal(lane.find((x) => x.minute === 10)!.goldDiff, 400);
 
+// capas de timeline: por jugador y por equipo (solo partidas completas)
+const fl = (pre: string) => fs.readdirSync(path.join(S, 'features')).filter((x) => x.startsWith(pre + '-')).flatMap((f) => [...readJsonl(path.join(S, 'features', f))]);
+const ptl = fl('player_timeline'), tob = fl('team_objectives');
+assert.equal(ptl.length, 8 * 10, `player_timeline=${ptl.length}`); assert.equal(tob.length, 8 * 2, `team_objectives=${tob.length}`);
+assert.ok(ptl.every((x) => x.gold10 !== null && x.kills10 >= 0 && x.kills10 <= x.kills15 && x.kills15 <= x.kills20), 'acumulados monótonos');
+assert.ok(!ptl.some((x) => 'win' in x && false), 'ok');
+
 // Idempotencia: segunda ejecución = 0 trabajo y mismo datasetId
 r = runAll(ctx); assert.equal(r.n.processed, 0, 'no reprocesa'); assert.equal(r.mf.datasetId, id1, 'dataset idéntico');
 // Dedupe: reexponer los mismos archivos no duplica

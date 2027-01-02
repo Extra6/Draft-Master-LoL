@@ -19,7 +19,7 @@ import { richFromRaw, countsFromRich, type RichTimeline } from './timelineRich';
 import { assessMatch, isMainEligible, VALIDATION_VERSION, type Quality, type QBan, type QMatch, type QPart, type QTimeline } from './quality';
 
 export const NORM_VERSION = 2;
-export const FEATURE_VERSION = 2;
+export const FEATURE_VERSION = 3;
 export const SCHEMA = 'draftmaster-research/1';
 export const MINUTES = [5, 10, 15, 20, 25] as const;
 export type State = 'DISCOVERED' | 'DETAILS_FETCHED' | 'TIMELINE_FETCHED' | 'NORMALIZED' | 'FEATURES_BUILT' | 'AGGREGATED' | 'VALIDATED' | 'FAILED';
@@ -264,6 +264,7 @@ export function buildFeatures(ctx: Ctx, opts: { force?: boolean } = {}) {
   for (const f of files('participants')) for (const p of readJsonl(path.join(normDir, f))) (parts.get(p.matchId) ?? parts.set(p.matchId, []).get(p.matchId)!).push(p);
   for (const f of files('matches')) for (const m of readJsonl(path.join(normDir, f))) matches.set(m.matchId, m);
   for (const f of files('timeline_frames')) for (const fr of readJsonl(path.join(normDir, f))) { if (!MINUTES.includes(fr.minute)) continue; (frames.get(fr.matchId) ?? frames.set(fr.matchId, new Map()).get(fr.matchId)!).set(`${fr.minute}|${fr.pid}`, fr); }
+  const pt = new ShardWriter(path.join(ctx.store, 'features'), 'player_timeline'), to = new ShardWriter(path.join(ctx.store, 'features'), 'team_objectives'); const mainTeams = new Map<string, Map<number, number>>(); const ptRows = new Map<string, any[]>();
   const ld = new ShardWriter(path.join(ctx.store, 'features'), 'lane_diffs'), core = new ShardWriter(path.join(ctx.store, 'core'), 'drafts'), ref = new ShardWriter(path.join(ctx.store, 'reference'), 'drafts');
   let withLane = 0;
   for (const [id, ps] of [...parts.entries()].sort()) {
@@ -277,6 +278,10 @@ export function buildFeatures(ctx: Ctx, opts: { force?: boolean } = {}) {
     if (!isMainEligible(q)) continue; // X_EXCLUDED: sólo queda en raw/norm/quality
     core.write(row);
     const fr = frames.get(id); if (!fr) continue;
+    mainTeams.set(id, new Map(ps.map((p) => [p.pid, p.teamId] as [number, number])));
+    ptRows.set(id, ps.map((p) => { const r: any = { matchId: id, patch: m.patch, pid: p.pid, teamId: p.teamId, role: p.role, championId: p.championId, win: p.win, playerKey: p.playerKey };
+      for (const min of MINUTES) { const f = fr.get(`${min}|${p.pid}`); r[`gold${min}`] = f?.gold ?? null; r[`xp${min}`] = f?.xp ?? null; r[`level${min}`] = f?.level ?? null; r[`cs${min}`] = f?.cs ?? null; r[`jungleCs${min}`] = f?.jungleCs ?? null; r[`dmg${min}`] = f?.dmgChamps ?? null; }
+      for (const t of [10, 15, 20]) { r[`kills${t}`] = 0; r[`deaths${t}`] = 0; r[`assists${t}`] = 0; } r.purchases15 = 0; r.teamKills15 = 0; return r; }));
     for (const role of ['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT']) {
       const a = by(100, role), b = by(200, role); if (!a || !b) continue;
       for (const min of MINUTES) {
@@ -286,6 +291,37 @@ export function buildFeatures(ctx: Ctx, opts: { force?: boolean } = {}) {
       withLane++;
     }
   }
+  // eventos (streaming, sólo partidas del dataset principal). Objetivos atribuidos al equipo del asesino; si killerId=0 (súbdito) en estructuras, al contrario del dueño.
+  const OBJ = ['dragons', 'heralds', 'grubs', 'barons', 'towers', 'plates', 'firstBloodTeam', 'firstTowerTeam']; const tobj = new Map<string, Map<number, any>>();
+  const teamRec = (id: string, t: number) => { let mm = tobj.get(id); if (!mm) tobj.set(id, (mm = new Map())); let r = mm.get(t); if (!r) mm.set(t, (r = { matchId: id, teamId: t, kills15: 0, kills20: 0, kills25: 0, firstBlood: false, firstTower: false })); return r; };
+  const seenFB = new Set<string>(), seenFT = new Set<string>(); const bump = (r: any, k: string) => (r[k] = (r[k] ?? 0) + 1);
+  const evFiles = fs.readdirSync(normDir).filter((f) => f.startsWith('timeline_events-')).sort(); const evSorted: any[] = [];
+  for (const f of evFiles) for (const e of readJsonl(path.join(normDir, f))) { if (!mainTeams.has(e.matchId)) continue; evSorted.push(e); if (evSorted.length >= 2_000_000) { processEv(evSorted.splice(0)); } }
+  processEv(evSorted);
+  function processEv(list: any[]) {
+    list.sort((a, b) => (a.matchId < b.matchId ? -1 : a.matchId > b.matchId ? 1 : a.ts - b.ts));
+    for (const e of list) {
+      const tm = mainTeams.get(e.matchId)!; const min = e.ts / 60000; const rows = ptRows.get(e.matchId)!;
+      if (e.type === 'ITEM_PURCHASED' && min <= 15 && tm.has(e.participantId)) rows[e.participantId - 1].purchases15++;
+      else if (e.type === 'CHAMPION_KILL') {
+        const kt = tm.get(e.killerId); const byPid = (pid: number) => rows.find((r) => r.pid === pid);
+        for (const t of [10, 15, 20]) if (min <= t) { const k = byPid(e.killerId); if (k) k[`kills${t}`]++; const v = byPid(e.victimId); if (v) v[`deaths${t}`]++; for (const a of e.assists ?? []) { const x = byPid(a); if (x) x[`assists${t}`]++; } }
+        if (kt) { for (const t of [15, 20, 25]) if (min <= t) bump(teamRec(e.matchId, kt), `kills${t}`); if (min <= 15) for (const r of rows) if (r.teamId === kt) r.teamKills15++; if (!seenFB.has(e.matchId)) { seenFB.add(e.matchId); teamRec(e.matchId, kt).firstBlood = true; } }
+      } else if (e.type === 'ELITE_MONSTER_KILL') {
+        const kt = tm.get(e.killerId) ?? e.teamId; if (kt !== 100 && kt !== 200) continue;
+        const key = e.monster === 'DRAGON' ? 'dragons' : e.monster === 'RIFTHERALD' ? 'heralds' : e.monster === 'HORDE' ? 'grubs' : e.monster === 'BARON_NASHOR' ? 'barons' : null; if (!key) continue;
+        const r = teamRec(e.matchId, kt); for (const t of [15, 20, 25]) if (min <= t) bump(r, `${key}${t}`);
+      } else if (e.type === 'BUILDING_KILL' || e.type === 'TURRET_PLATE_DESTROYED') {
+        const kt = tm.get(e.killerId) ?? (e.teamId === 100 ? 200 : e.teamId === 200 ? 100 : null); if (kt == null) continue;
+        const isPlate = e.type === 'TURRET_PLATE_DESTROYED'; const key = isPlate ? 'plates' : 'towers'; if (!isPlate && e.subType && e.subType !== 'TOWER_BUILDING') continue;
+        const r = teamRec(e.matchId, kt); for (const t of [15, 20, 25]) if (min <= t) bump(r, `${key}${t}`);
+        if (!isPlate && !seenFT.has(e.matchId)) { seenFT.add(e.matchId); r.firstTower = true; }
+      }
+    }
+  }
+  for (const [id, rows] of [...ptRows.entries()].sort()) { for (const r of rows) pt.write(r); const mm = tobj.get(id); for (const t of [100, 200]) to.write({ matchId: id, ...teamRec(id, t), ...(mm ? {} : {}) }); }
+  void OBJ;
+  pt.flush(); to.flush();
   ld.flush(); core.flush(); ref.flush();
   ctx.db.prepare(`INSERT INTO meta (k,v) VALUES ('featQualityHash',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v`).run(qh ?? '');
   ctx.db.prepare(`UPDATE matches SET state='FEATURES_BUILT', featVersion=?, updated=? WHERE state IN ('NORMALIZED','FEATURES_BUILT','AGGREGATED','VALIDATED')`).run(FEATURE_VERSION, now());
@@ -323,7 +359,7 @@ export function manifest(ctx: Ctx) {
   const layers: Record<string, { file: string; bytes: number; sha256: string }[]> = {};
   for (const l of ['raw', 'norm', 'features', 'core', 'reference', 'quality']) layers[l] = fs.readdirSync(path.join(ctx.store, l)).filter((f) => f.endsWith('.jsonl.gz')).sort().map((f) => { const b = fs.readFileSync(path.join(ctx.store, l, f)); return { file: f, bytes: b.length, sha256: sha256(b) }; });
   const rowCount = (l: string, pre: string) => layers[l].filter((x) => x.file.startsWith(pre + '-')).reduce((a, x) => a + [...readJsonl(path.join(ctx.store, l, x.file))].length, 0);
-  const m = { schema: SCHEMA, generatedAt: now(), normVersion: NORM_VERSION, featureVersion: FEATURE_VERSION, rows: { matches: rowCount('norm', 'matches'), participants: rowCount('norm', 'participants'), bans: rowCount('norm', 'bans'), timeline_frames: rowCount('norm', 'timeline_frames'), timeline_events: rowCount('norm', 'timeline_events'), lane_diffs: rowCount('features', 'lane_diffs'), core_drafts: rowCount('core', 'drafts'), reference_drafts: rowCount('reference', 'drafts'), quality: rowCount('quality', 'quality') }, layers,
+  const m = { schema: SCHEMA, generatedAt: now(), normVersion: NORM_VERSION, featureVersion: FEATURE_VERSION, rows: { matches: rowCount('norm', 'matches'), participants: rowCount('norm', 'participants'), bans: rowCount('norm', 'bans'), timeline_frames: rowCount('norm', 'timeline_frames'), timeline_events: rowCount('norm', 'timeline_events'), lane_diffs: rowCount('features', 'lane_diffs'), player_timeline: rowCount('features', 'player_timeline'), team_objectives: rowCount('features', 'team_objectives'), core_drafts: rowCount('core', 'drafts'), reference_drafts: rowCount('reference', 'drafts'), quality: rowCount('quality', 'quality') }, layers,
     datasetId: sha256(Object.values(layers).flat().map((x) => x.sha256).join('')).slice(0, 16) };
   fs.writeFileSync(path.join(ctx.store, 'manifests', 'manifest.json'), JSON.stringify(m, null, 1) + '\n');
   ctx.log(`manifest: dataset ${m.datasetId} · ${JSON.stringify(m.rows)}`);
